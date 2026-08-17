@@ -1,0 +1,54 @@
+{
+  "id": "snaptrade-sync-addon",
+  "name": "SnapTrade Sync",
+  "version": "1.0.0",
+  "description": "Import your SnapTrade brokerage accounts and transaction history into Wealthfolio using the free SnapTrade Personal plan.",
+  "author": "You",
+  "main": "dist/addon.js",
+  "sdkVersion": "3.6.2",
+  "minWealthfolioVersion": "3.6.2",
+  "enabled": true,
+  "hostDependencies": {
+    "@tanstack/react-query": "^5.90.0",
+    "@wealthfolio/addon-sdk": "^3.6.2",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "permissions": [
+    {
+      "category": "accounts",
+      "functions": ["getAll", "create"],
+      "purpose": "Create a Wealthfolio account for each SnapTrade brokerage account"
+    },
+    {
+      "category": "activities",
+      "functions": ["checkImport", "import"],
+      "purpose": "Import SnapTrade transaction history into Wealthfolio"
+    },
+    {
+      "category": "portfolio",
+      "functions": ["update"],
+      "purpose": "Refresh portfolio valuations after a sync"
+    },
+    {
+      "category": "market-data",
+      "functions": ["sync"],
+      "purpose": "Sync market prices for imported holdings"
+    },
+    {
+      "category": "secrets",
+      "functions": ["get", "set"],
+      "purpose": "Securely store your SnapTrade Personal API key"
+    },
+    {
+      "category": "network",
+      "functions": ["request"],
+      "purpose": "Fetch account data from the SnapTrade API"
+    }
+  ],
+  "network": {
+    "allowedHosts": ["api.snaptrade.com"]
+  },
+  "keywords": ["wealthfolio", "snaptrade", "brokerage", "sync", "import"],
+  "license": "MIT"
+}

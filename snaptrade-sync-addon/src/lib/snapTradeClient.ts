@@ -1,0 +1,118 @@
+import type { NetworkRequest, NetworkResponse } from '@wealthfolio/addon-sdk';
+import type {
+  SnapTradeAccount,
+  SnapTradeActivity,
+  SnapTradeBalance,
+  SnapTradePosition,
+} from '../types/snaptrade';
+import { computeHmacSha256, stringifyOrdered } from './signer';
+
+const API_BASE = 'https://api.snaptrade.com/api/v1';
+
+export interface SnapTradeClientOptions {
+  clientId: string;
+  consumerKey: string;
+  request: (request: NetworkRequest) => Promise<NetworkResponse>;
+}
+
+export class SnapTradeError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+  ) {
+    super(message);
+    this.name = 'SnapTradeError';
+  }
+}
+
+export class SnapTradeClient {
+  constructor(private readonly options: SnapTradeClientOptions) {}
+
+  private buildQuery(extra: Record<string, string | undefined> = {}): string {
+    const params = new URLSearchParams();
+    params.set('clientId', this.options.clientId);
+    params.set('timestamp', Math.floor(Date.now() / 1000).toString());
+    for (const [key, value] of Object.entries(extra)) {
+      if (value !== undefined) params.set(key, value);
+    }
+    return params.toString();
+  }
+
+  private async request<T>(
+    path: string,
+    query: string,
+    body?: unknown,
+    method: 'GET' | 'POST' = 'GET',
+  ): Promise<T> {
+    const payload = {
+      content: body ?? null,
+      path: `/api/v1${path}`,
+      query,
+    };
+    const signature = await computeHmacSha256(stringifyOrdered(payload), this.options.consumerKey);
+
+    const response = await this.options.request({
+      url: `${API_BASE}${path}?${query}`,
+      method,
+      headers: {
+        Accept: 'application/json',
+        Signature: signature,
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+
+    if (response.status < 200 || response.status >= 300) {
+      throw new SnapTradeError(
+        `SnapTrade API error ${response.status}: ${response.body.slice(0, 500)}`,
+        response.status,
+      );
+    }
+    return response.body ? (JSON.parse(response.body) as T) : (null as T);
+  }
+
+  /** All brokerage accounts across all connections for the authenticated user. */
+  listAccounts(): Promise<SnapTradeAccount[]> {
+    return this.request<SnapTradeAccount[]>('/accounts', this.buildQuery());
+  }
+
+  /** Cash balances, one entry per currency. */
+  listBalances(accountId: string): Promise<SnapTradeBalance[]> {
+    return this.request<SnapTradeBalance[]>(`/accounts/${accountId}/balances`, this.buildQuery());
+  }
+
+  /** Current positions in the account (excludes cash). */
+  listPositions(accountId: string): Promise<{ results: SnapTradePosition[] }> {
+    return this.request<{ results: SnapTradePosition[] }>(
+      `/accounts/${accountId}/positions/all`,
+      this.buildQuery(),
+    );
+  }
+
+  /**
+   * Historical transactions, newest first. Paginated at 1000 per request;
+   * we page through the whole result set.
+   */
+  async listActivities(
+    accountId: string,
+    startDate?: string,
+    endDate?: string,
+  ): Promise<SnapTradeActivity[]> {
+    const activities: SnapTradeActivity[] = [];
+    const pageSize = 1000;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data } = await this.request<{ data: SnapTradeActivity[] }>(
+        `/accounts/${accountId}/activities`,
+        this.buildQuery({
+          startDate,
+          endDate,
+          offset: offset.toString(),
+          limit: pageSize.toString(),
+        }),
+      );
+      activities.push(...data);
+      if (data.length < pageSize) break;
+    }
+    return activities;
+  }
+}
