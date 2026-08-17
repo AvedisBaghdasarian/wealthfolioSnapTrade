@@ -21,14 +21,14 @@
       "purpose": "Create a Wealthfolio account for each SnapTrade brokerage account"
     },
     {
-      "category": "activities",
-      "functions": ["checkImport", "import"],
-      "purpose": "Import SnapTrade transaction history into Wealthfolio"
+      "category": "portfolio",
+      "functions": ["getHoldings", "update"],
+      "purpose": "Refresh portfolio valuations after saving holdings"
     },
     {
-      "category": "portfolio",
-      "functions": ["update"],
-      "purpose": "Refresh portfolio valuations after a sync"
+      "category": "snapshots",
+      "functions": ["save"],
+      "purpose": "Save SnapTrade's current holdings and cash balances"
     },
     {
       "category": "market-data",

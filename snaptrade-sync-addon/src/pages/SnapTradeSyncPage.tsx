@@ -121,8 +121,8 @@ export function SnapTradeSyncPage({ ctx }: { ctx: AddonContext }) {
       <div>
         <h1 className="text-2xl font-semibold">SnapTrade Sync</h1>
         <p className="text-muted-foreground">
-          Import your brokerage accounts and transaction history using the free SnapTrade
-          Personal plan. Data is read-only and only ever travels from SnapTrade into Wealthfolio.
+          Import your current brokerage holdings using the free SnapTrade Personal plan. Data is
+          read-only and only ever travels from SnapTrade into Wealthfolio.
         </p>
       </div>
 
@@ -219,8 +219,8 @@ export function SnapTradeSyncPage({ ctx }: { ctx: AddonContext }) {
       <section className="border rounded-lg p-6 space-y-4">
         <h2 className="text-lg font-semibold">3. Sync now</h2>
         <p className="text-sm text-muted-foreground">
-          Creates one Wealthfolio account per SnapTrade account and imports its transactions.
-          Accounts are linked across syncs; subsequent syncs only fetch new activity.
+          Creates one Wealthfolio account per SnapTrade account and saves its current positions and
+          cash balances. Accounts are linked across syncs; subsequent syncs update the same snapshot.
         </p>
         <label className="flex items-center gap-2 text-sm">
           <input
@@ -252,9 +252,8 @@ export function SnapTradeSyncPage({ ctx }: { ctx: AddonContext }) {
               <tr>
                 <th className="px-4 py-2 font-medium">Account</th>
                 <th className="px-4 py-2 font-medium">Status</th>
-                <th className="px-4 py-2 font-medium">Fetched</th>
-                <th className="px-4 py-2 font-medium">Imported</th>
-                <th className="px-4 py-2 font-medium">Skipped</th>
+                <th className="px-4 py-2 font-medium">Positions</th>
+                <th className="px-4 py-2 font-medium">Saved</th>
               </tr>
             </thead>
             <tbody>
@@ -269,7 +268,6 @@ export function SnapTradeSyncPage({ ctx }: { ctx: AddonContext }) {
                   <td className="px-4 py-2">linked</td>
                   <td className="px-4 py-2">{account.fetched}</td>
                   <td className="px-4 py-2">{account.imported}</td>
-                  <td className="px-4 py-2">{account.skipped}</td>
                 </tr>
               ))}
             </tbody>

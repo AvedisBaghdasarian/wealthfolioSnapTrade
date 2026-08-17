@@ -20,6 +20,7 @@
     "test:connection": "node scripts/test-connection.mjs",
     "package": "node scripts/package.mjs",
     "bundle": "pnpm clean && pnpm build && pnpm package",
+    "test": "vitest run",
     "lint": "tsc --noEmit",
     "type-check": "tsc --noEmit"
   },
@@ -43,6 +44,7 @@
     "react-dom": "^19.2.4",
     "tailwindcss": "^4.1.13",
     "typescript": "^5.9.2",
+    "vitest": "^3.2.4",
     "vite": "^7.1.5"
   }
 }

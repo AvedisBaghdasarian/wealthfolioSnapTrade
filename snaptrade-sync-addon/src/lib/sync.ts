@@ -1,5 +1,8 @@
-import type { ActivityImport, AddonContext, ImportActivitiesResult } from '@wealthfolio/addon-sdk';
-import type { SnapTradeActivity, SnapTradeAccount } from '../types/snaptrade';
+import type {
+  AddonContext,
+  SnapshotHoldingInput,
+} from '@wealthfolio/addon-sdk';
+import type { SnapTradeAccount, SnapTradePosition } from '../types/snaptrade';
 import { SnapTradeClient } from './snapTradeClient';
 
 export const SECRET_CLIENT_ID = 'snaptrade.clientId';
@@ -11,7 +14,6 @@ export const STORAGE_LAST_AUTO_SYNC = 'snaptrade.lastAutoSync';
 export const STORAGE_INCLUDE_PAPER = 'snaptrade.includePaper';
 export const DEFAULT_AUTO_SYNC_ENABLED = true;
 export const DEFAULT_AUTO_SYNC_INTERVAL_MIN = 5;
-const LAST_SYNC_PREFIX = 'snaptrade.lastSync.';
 
 export interface AccountSyncResult {
   snapTradeAccountId: string;
@@ -43,8 +45,7 @@ export async function getAutoSyncSettings(ctx: AddonContext): Promise<{
     ctx.api.storage.get(STORAGE_AUTO_SYNC_INTERVAL),
   ]);
   const enabled = rawEnabled === null ? DEFAULT_AUTO_SYNC_ENABLED : rawEnabled === '1';
-  const intervalMinutes =
-    Number.parseInt(rawInterval ?? '', 10) || DEFAULT_AUTO_SYNC_INTERVAL_MIN;
+  const intervalMinutes = Number.parseInt(rawInterval ?? '', 10) || DEFAULT_AUTO_SYNC_INTERVAL_MIN;
   return { enabled, intervalMinutes: Math.max(1, intervalMinutes) };
 }
 
@@ -54,14 +55,10 @@ export async function setAutoSyncSettings(
 ): Promise<void> {
   await Promise.all([
     ctx.api.storage.set(STORAGE_AUTO_SYNC_ENABLED, settings.enabled ? '1' : '0'),
-    ctx.api.storage.set(
-      STORAGE_AUTO_SYNC_INTERVAL,
-      String(Math.max(1, settings.intervalMinutes)),
-    ),
+    ctx.api.storage.set(STORAGE_AUTO_SYNC_INTERVAL, String(Math.max(1, settings.intervalMinutes))),
   ]);
 }
 
-/** Timestamp (ISO) of the last successful sync, if any. */
 export async function getLastSyncTime(ctx: AddonContext): Promise<string | null> {
   return ctx.api.storage.get(STORAGE_LAST_AUTO_SYNC);
 }
@@ -81,216 +78,71 @@ function accountName(account: SnapTradeAccount): string {
   return `${institution} ${label}`.trim();
 }
 
-const TRANSFER_OUT_TYPES = new Set([
-  'TRANSFER',
-  'TRANSFER_OUT',
-  'EXTERNAL_ASSET_TRANSFER_OUT',
-  'INTERNAL_ASSET_TRANSFER_OUT',
-  'INTERNAL_CASH_TRANSFER_OUT',
-]);
-const TRANSFER_IN_TYPES = new Set([
-  'TRANSFER',
-  'TRANSFER_IN',
-  'EXTERNAL_ASSET_TRANSFER_IN',
-  'INTERNAL_ASSET_TRANSFER_IN',
-  'INTERNAL_CASH_TRANSFER_IN',
-]);
+function localCalendarDate(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
-function mapTransfer(
-  activity: SnapTradeActivity,
-  base: ActivityImport,
-  symbol: string | undefined,
-  outflow: boolean,
-): ActivityImport {
-  const isAssetTransfer = Boolean(symbol && activity.units != null);
-  if (isAssetTransfer) {
-    return {
-      ...base,
-      activityType: outflow ? 'TRANSFER_OUT' : 'TRANSFER_IN',
-      quantity: Math.abs(activity.units as number),
-      unitPrice: activity.price,
-      amount: activity.amount != null ? Math.abs(activity.amount) : undefined,
-    };
-  }
+export function mapPosition(position: SnapTradePosition): SnapshotHoldingInput | null {
+  const instrument = position.instrument;
+  const symbol = instrument?.symbol ?? instrument?.raw_symbol;
+  const quantity = position.units ?? position.quantity;
+  if (!symbol || quantity == null) return null;
+
   return {
-    ...base,
-    activityType: outflow ? 'TRANSFER_OUT' : 'TRANSFER_IN',
-    amount: activity.amount != null ? Math.abs(activity.amount) : undefined,
+    symbol,
+    quantity: String(quantity),
+    currency: position.currency ?? instrument?.currency ?? 'USD',
+    averageCost: position.cost_basis != null ? String(position.cost_basis) : undefined,
+    exchangeMic: instrument?.exchange ?? undefined,
+    instrumentType: instrument?.kind ?? undefined,
+    name: instrument?.description ?? undefined,
   };
 }
 
-/** Map a single SnapTrade activity to a Wealthfolio import row. */
-function mapActivity(accountId: string, activity: SnapTradeActivity): ActivityImport {
-  const type = (activity.type ?? '').toUpperCase();
-  const symbol = activity.symbol?.symbol;
-  const date = (activity.trade_date ?? '').slice(0, 10);
-  const currency = activity.currency?.code ?? activity.symbol?.currency?.code ?? 'USD';
+async function findOrCreateHoldingsAccount(
+  ctx: AddonContext,
+  account: SnapTradeAccount,
+  existingAccounts: Awaited<ReturnType<AddonContext['api']['accounts']['getAll']>>,
+  mapping: Record<string, string>,
+): Promise<{ id: string; created: boolean }> {
+  const mappedId = mapping[account.id];
+  const mapped = mappedId ? existingAccounts.find((candidate) => candidate.id === mappedId) : undefined;
+  const existing =
+    mapped?.trackingMode === 'HOLDINGS'
+      ? mapped
+      : existingAccounts.find(
+          (candidate) =>
+            candidate.provider === 'snaptrade' &&
+            candidate.providerAccountId === account.id &&
+            candidate.trackingMode === 'HOLDINGS',
+        );
 
-  const base: ActivityImport = {
-    accountId,
-    currency,
-    activityType: 'UNKNOWN',
-    date,
-    symbol: symbol ?? '',
-    comment: activity.description ?? undefined,
-    isValid: true,
-    isDraft: false,
-  };
-
-  switch (type) {
-    case 'BUY':
-    case 'PURCHASE':
-      return {
-        ...base,
-        activityType: 'BUY',
-        quantity: activity.units,
-        unitPrice: activity.price,
-        fee: activity.fee,
-      };
-    case 'SELL':
-    case 'SALE':
-      return {
-        ...base,
-        activityType: 'SELL',
-        quantity: activity.units != null ? Math.abs(activity.units) : undefined,
-        unitPrice: activity.price,
-        fee: activity.fee,
-      };
-    case 'DIVIDEND':
-    case 'SUBSTITUTE_DIVIDEND':
-    case 'DISTRIBUTION':
-      return {
-        ...base,
-        activityType: 'DIVIDEND',
-        amount: activity.amount != null ? Math.abs(activity.amount) : undefined,
-        fee: activity.fee,
-      };
-    case 'RETURN_OF_CAPITAL':
-      return {
-        ...base,
-        activityType: 'DIVIDEND',
-        subtype: 'RETURN_OF_CAPITAL',
-        amount: activity.amount != null ? Math.abs(activity.amount) : undefined,
-      };
-    case 'REI':
-      return {
-        ...base,
-        activityType: 'DIVIDEND',
-        subtype: 'DRIP',
-        amount: activity.amount != null ? Math.abs(activity.amount) : undefined,
-        quantity: activity.units,
-        unitPrice: activity.price,
-      };
-    case 'STOCK_DIVIDEND':
-      return {
-        ...base,
-        activityType: 'ADJUSTMENT',
-        quantity: activity.units,
-        unitPrice: activity.price,
-      };
-    case 'INTEREST':
-      return {
-        ...base,
-        activityType: 'INTEREST',
-        amount: activity.amount != null ? Math.abs(activity.amount) : undefined,
-      };
-    case 'CONTRIBUTION':
-    case 'DEPOSIT':
-    case 'TRANSFER_IN':
-      return {
-        ...base,
-        activityType: 'DEPOSIT',
-        amount: activity.amount != null ? Math.abs(activity.amount) : undefined,
-      };
-    case 'WITHDRAWAL':
-    case 'TRANSFER_OUT':
-      return {
-        ...base,
-        activityType: 'WITHDRAWAL',
-        amount: activity.amount != null ? Math.abs(activity.amount) : undefined,
-      };
-    case 'FEE':
-      return {
-        ...base,
-        activityType: 'FEE',
-        amount: activity.amount != null ? Math.abs(activity.amount) : undefined,
-      };
-    case 'TAX':
-      return {
-        ...base,
-        activityType: 'TAX',
-        amount: activity.amount != null ? Math.abs(activity.amount) : undefined,
-      };
-    case 'REBATE':
-      return {
-        ...base,
-        activityType: 'CREDIT',
-        subtype: 'REBATE',
-        amount: activity.amount != null ? Math.abs(activity.amount) : undefined,
-      };
-    case 'SPLIT':
-      return {
-        ...base,
-        activityType: 'SPLIT',
-        amount: activity.units ?? 1,
-      };
-    case 'REVERSE_SPLIT':
-      return {
-        ...base,
-        activityType: 'SPLIT',
-        subtype: 'REVERSE_SPLIT',
-        amount: activity.units ?? 1,
-      };
-    case 'SPINOFF':
-    case 'STOCK_MERGER':
-    case 'ADJUSTMENT':
-      return {
-        ...base,
-        activityType: 'ADJUSTMENT',
-        quantity: activity.units != null ? Math.abs(activity.units) : undefined,
-        unitPrice: activity.price,
-        amount: activity.amount != null ? Math.abs(activity.amount) : undefined,
-      };
-    case 'OPTIONEXPIRATION':
-    case 'OPTIONASSIGNMENT':
-    case 'OPTIONEXERCISE':
-      return {
-        ...base,
-        activityType: 'ADJUSTMENT',
-        quantity: activity.units != null ? Math.abs(activity.units) : undefined,
-        amount: activity.amount != null ? Math.abs(activity.amount) : undefined,
-      };
-    case 'TRANSFER':
-    case 'EXTERNAL_ASSET_TRANSFER_IN':
-    case 'EXTERNAL_ASSET_TRANSFER_OUT':
-    case 'INTERNAL_ASSET_TRANSFER_IN':
-    case 'INTERNAL_ASSET_TRANSFER_OUT':
-    case 'INTERNAL_CASH_TRANSFER_IN':
-    case 'INTERNAL_CASH_TRANSFER_OUT':
-      return mapTransfer(
-        activity,
-        base,
-        symbol,
-        TRANSFER_OUT_TYPES.has(type) || (type === 'TRANSFER' && (activity.amount ?? 0) < 0),
-      );
-    default:
-      return base;
+  if (existing) {
+    if (mapping[account.id] !== existing.id) {
+      mapping[account.id] = existing.id;
+      await ctx.api.storage.set(STORAGE_MAPPING, JSON.stringify(mapping));
+    }
+    return { id: existing.id, created: false };
   }
+
+  const created = await ctx.api.accounts.create({
+    name: accountName(account),
+    currency: account.balance?.total?.currency ?? 'USD',
+    accountType: 'SECURITIES',
+    trackingMode: 'HOLDINGS',
+    provider: 'snaptrade',
+    providerAccountId: account.id,
+    isDefault: false,
+    isActive: account.status !== 'closed',
+  });
+  mapping[account.id] = created.id;
+  await ctx.api.storage.set(STORAGE_MAPPING, JSON.stringify(mapping));
+  return { id: created.id, created: true };
 }
 
-function summarizeImport(result: ImportActivitiesResult): { imported: number; skipped: number } {
-  return {
-    imported: result.summary.imported ?? 0,
-    skipped: (result.summary.skipped ?? 0) + (result.summary.duplicates ?? 0),
-  };
-}
-
-/**
- * Fetch SnapTrade accounts and import their transaction history into
- * Wealthfolio. Idempotent: accounts are created once and remembered in
- * addon storage; each account only re-fetches activities since its last
- * successful sync.
- */
 export async function syncSnapTrade(
   ctx: AddonContext,
   onProgress: (message: string) => void,
@@ -306,122 +158,85 @@ export async function syncSnapTrade(
     consumerKey,
     request: (request) => ctx.api.network.request(request),
   });
-
-  onProgress('Fetching accounts from SnapTrade…');
+  onProgress('Fetching current holdings from SnapTrade…');
   const snapAccounts = await client.listAccounts();
-
   const existingAccounts = await ctx.api.accounts.getAll();
   const rawMapping = await ctx.api.storage.get(STORAGE_MAPPING);
   const mapping: Record<string, string> = rawMapping ? JSON.parse(rawMapping) : {};
-
-  const endDate = new Date().toISOString().slice(0, 10);
-  const results: AccountSyncResult[] = [];
-  const symbolsToSync = new Set<string>();
   const includePaper = await getIncludePaper(ctx);
+  const snapshotDate = localCalendarDate();
+  const results: AccountSyncResult[] = [];
+  const accountIds = new Set<string>();
 
   for (const account of snapAccounts) {
     if (account.is_paper && !includePaper) continue;
     if (account.account_category && account.account_category !== 'INVESTMENT') continue;
 
-    let wealthfolioId = mapping[account.id];
-    let created = false;
-    if (!wealthfolioId) {
-      const match = existingAccounts.find(
-        (a) => a.provider === 'snaptrade' && a.providerAccountId === account.id,
-      );
-      if (match) wealthfolioId = match.id;
-    }
-    if (!wealthfolioId) {
-      onProgress(`Creating account for ${accountName(account)}…`);
-      const createdAccount = await ctx.api.accounts.create({
-        name: accountName(account),
-        currency: account.balance?.total?.currency ?? 'USD',
-        accountType: 'SECURITIES',
-        trackingMode: 'TRANSACTIONS',
-        provider: 'snaptrade',
-        providerAccountId: account.id,
-        isDefault: false,
-        isActive: account.status !== 'closed',
-      });
-      wealthfolioId = createdAccount.id;
-      created = true;
-      mapping[account.id] = wealthfolioId;
-      await ctx.api.storage.set(STORAGE_MAPPING, JSON.stringify(mapping));
-    }
-
-    const lastSync = await ctx.api.storage.get(`${LAST_SYNC_PREFIX}${account.id}`);
-    const startDate = lastSync ?? undefined;
-
-    onProgress(
-      `Importing activities for ${accountName(account)}${startDate ? ` since ${startDate}` : ''}…`,
+    const { id: wealthfolioId, created } = await findOrCreateHoldingsAccount(
+      ctx,
+      account,
+      existingAccounts,
+      mapping,
     );
-    const activities = await client.listActivities(account.id, startDate, endDate);
-    const rows = activities
-      .filter((activity) => (activity.trade_date ?? '').slice(0, 10))
-      .map((activity) => mapActivity(wealthfolioId as string, activity));
+    onProgress(`Fetching holdings for ${accountName(account)}…`);
+    const [{ results: positions }, balances] = await Promise.all([
+      client.listPositions(account.id),
+      client.listBalances(account.id),
+    ]);
+    const holdings = positions.map(mapPosition).filter((holding): holding is SnapshotHoldingInput => holding !== null);
+    const cashBalances = Object.fromEntries(
+      balances.flatMap((balance) => {
+        const currency = balance.currency?.code;
+        if (!currency || balance.cash == null) return [];
+        return [[currency, String(balance.cash)]];
+      }),
+    );
 
-    let imported = 0;
-    let skipped = 0;
-    if (rows.length > 0) {
-      const checked = await ctx.api.activities.checkImport(rows);
-      const importResult = await ctx.api.activities.import(checked);
-      const summary = summarizeImport(importResult);
-      imported = summary.imported;
-      skipped = summary.skipped;
-    }
-
-    for (const row of rows) {
-      if (row.symbol) symbolsToSync.add(row.symbol);
-    }
-
-    await ctx.api.storage.set(`${LAST_SYNC_PREFIX}${account.id}`, endDate);
-
+    onProgress(`Saving holdings for ${accountName(account)}…`);
+    await ctx.api.snapshots.save(wealthfolioId, holdings, cashBalances, snapshotDate);
+    accountIds.add(wealthfolioId);
     results.push({
       snapTradeAccountId: account.id,
       name: accountName(account),
-      wealthfolioAccountId: wealthfolioId as string,
+      wealthfolioAccountId: wealthfolioId,
       created,
-      fetched: activities.length,
-      imported,
-      skipped,
+      fetched: positions.length,
+      imported: holdings.length,
+      skipped: positions.length - holdings.length,
     });
   }
 
-  if (symbolsToSync.size > 0) {
-    onProgress('Syncing market prices for imported holdings…');
+  const assetIds = new Set<string>();
+  for (const accountId of accountIds) {
+    const holdings = await ctx.api.portfolio.getHoldings(accountId);
+    for (const holding of holdings) {
+      if (holding.instrument?.id) assetIds.add(holding.instrument.id);
+    }
+  }
+  if (assetIds.size > 0) {
+    onProgress('Syncing market prices for holdings…');
     try {
-      await ctx.api.market.sync([...symbolsToSync], false);
+      await ctx.api.market.sync([...assetIds], false);
     } catch (error) {
       ctx.api.logger.warn(`Market data sync failed: ${String(error)}`);
     }
   }
-
   onProgress('Refreshing portfolio…');
   await ctx.api.portfolio.update();
-
   return { accounts: results };
 }
 
-// Guards against overlapping syncs (manual button + background timer).
 let syncInProgress = false;
 
-/** Whether a sync is already running right now. */
 export function isSyncRunning(): boolean {
   return syncInProgress;
 }
 
-/**
- * Runs a sync and records the timestamp for the background scheduler. Used by
- * both the background timer and the manual button so the two never run at the
- * same time. Returns null when a sync was already in progress.
- */
 export async function runSyncWithGuard(
   ctx: AddonContext,
   onProgress: (message: string) => void,
 ): Promise<SyncResult | null> {
-  if (syncInProgress) {
-    return null;
-  }
+  if (syncInProgress) return null;
   syncInProgress = true;
   try {
     const result = await syncSnapTrade(ctx, onProgress);
@@ -432,10 +247,6 @@ export async function runSyncWithGuard(
   }
 }
 
-/**
- * Background sync for the scheduler: quiet on success, logs (and toasts only
- * for real failures with credentials present) on error.
- */
 export async function runBackgroundSync(
   ctx: AddonContext,
   onProgress: (message: string) => void,
@@ -443,10 +254,8 @@ export async function runBackgroundSync(
   try {
     const result = await runSyncWithGuard(ctx, onProgress);
     if (result) {
-      const totalImported = result.accounts.reduce((sum, account) => sum + account.imported, 0);
-      ctx.api.logger.info(
-        `SnapTrade auto-sync: ${result.accounts.length} account(s), ${totalImported} activity/ies imported`,
-      );
+      const total = result.accounts.reduce((sum, account) => sum + account.imported, 0);
+      ctx.api.logger.info(`SnapTrade auto-sync: ${result.accounts.length} account(s), ${total} holding(s) saved`);
     }
     return result;
   } catch (error) {

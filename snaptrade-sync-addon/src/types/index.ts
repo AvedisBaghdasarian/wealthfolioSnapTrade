@@ -1,1 +1,5 @@
-export type { SnapTradeAccount, SnapTradeActivity, SnapTradeBalance, SnapTradePosition } from './snaptrade';
+export type {
+  SnapTradeAccount,
+  SnapTradeBalance,
+  SnapTradePosition,
+} from './snaptrade';

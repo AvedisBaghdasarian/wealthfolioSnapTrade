@@ -1,18 +1,16 @@
 # SnapTrade Sync Addon
 
-A [Wealthfolio](https://wealthfolio.app) addon that imports your brokerage accounts and
-transaction history from [SnapTrade](https://snaptrade.com) using the **free** SnapTrade
-Personal plan. Data is read-only: it always flows from SnapTrade into Wealthfolio.
+A [Wealthfolio](https://wealthfolio.app) addon that imports current brokerage holdings from
+[SnapTrade](https://snaptrade.com) using the **free** SnapTrade Personal plan. Data is read-only:
+it always flows from SnapTrade into Wealthfolio.
 
 ## What it does
 
 - Reads your SnapTrade brokerage accounts via the SnapTrade API (signed with your Personal
   API key).
-- Creates one Wealthfolio account (TRANSACTIONS tracking mode) per SnapTrade account.
-- Imports the full transaction history (buys, sells, dividends, interest, deposits,
-  withdrawals, fees, taxes, splits) into those accounts.
-- Remembers the account mapping and last-synced date, so re-running a sync only pulls new
-  activity.
+- Creates one Wealthfolio account (HOLDINGS tracking mode) per SnapTrade account.
+- Saves SnapTrade's current positions and cash balances as a Wealthfolio holdings snapshot.
+- Remembers the account mapping, so every sync updates the same account and snapshot.
 - **Auto-syncs in the background**: syncs once when Wealthfolio starts, then every 5 minutes
   (configurable) while the app is open — no need to visit the addon page. A "Sync now" button
   is also available for manual runs.
@@ -30,7 +28,7 @@ snaptrade-sync-addon/
 ├── .env.example             # Template for the CLI connection test (copy to .env)
 ├── scripts/
 │   ├── package.mjs          # Packages the release zip (dist/<name>-<version>.zip)
-│   └── test-connection.mjs  # CLI connectivity test — reads .env, hits the live API
+│   └── test-connection.mjs  # CLI holdings connectivity test — reads .env, hits the live API
 └── src/
     ├── addon.tsx               # Entry point: enable(), registers UI + background sync
     ├── types/
@@ -38,7 +36,7 @@ snaptrade-sync-addon/
     ├── lib/
     │   ├── signer.ts           # Request signing (canonical JSON + HMAC-SHA256)
     │   ├── snapTradeClient.ts  # Typed SnapTrade client over ctx.api.network
-    │   └── sync.ts             # Account/activity mapping + sync orchestration
+    │   └── sync.ts             # Account/position mapping + snapshot orchestration
     └── pages/
         └── SnapTradeSyncPage.tsx  # The addon's UI (credentials, auto-sync, Sync now)
 ```
@@ -58,16 +56,12 @@ timer share a single lock so two syncs never overlap.
 1. Read `clientId`/`consumerKey` from the secrets API (OS keyring, scoped to this addon).
 2. `GET /accounts` to list SnapTrade brokerage accounts.
 3. For each `INVESTMENT`, non-paper account, look up (or create) the matching Wealthfolio
-   account. The `snapTradeAccountId → wealthfolioAccountId` mapping is persisted in the
-   addon's key-value storage, so accounts are created exactly once.
-4. `GET /accounts/{id}/activities?startDate=…&endDate=…` — paginated at 1000 rows. On the
-   first sync `startDate` is omitted (full backfill); afterwards it's the last successful
-   sync date, so only new activity is fetched.
-5. Translate each SnapTrade activity into a Wealthfolio `ActivityImport` (see mapping
-   below), validate with `activities.checkImport()`, then `activities.import()` (which
-   resolves assets and deduplicates).
-6. Record the sync date, then sync market prices for the touched symbols and call
-   `portfolio.update()` so valuations/performance reflect the new data.
+   account. The `snapTradeAccountId → wealthfolioAccountId` mapping is persisted in the addon's
+   key-value storage, so accounts are created exactly once.
+4. `GET /accounts/{id}/positions/all` to fetch current positions.
+5. `GET /accounts/{id}/balances` to fetch current cash balances.
+6. Save those values with Wealthfolio's `snapshots.save()` API for the local calendar date.
+7. Resolve saved Wealthfolio asset IDs, refresh market prices, and call `portfolio.update()`.
 
 **Request signing (`src/lib/signer.ts`).** SnapTrade authenticates every request with a
 `Signature` header: HMAC-SHA256 of a canonical JSON payload
@@ -78,14 +72,9 @@ and signature, then sends everything through Wealthfolio's brokered
 `ctx.api.network.request()` (the host `api.snaptrade.com` is declared in
 `network.allowedHosts`).
 
-**Activity mapping (`src/lib/sync.ts` → `mapActivity`).** SnapTrade's `type` field is mapped
-to one of Wealthfolio's 14 canonical activity types: `BUY`/`SELL`, `DIVIDEND` (incl. `REI` →
-`DRIP`, `RETURN_OF_CAPITAL`), `INTEREST`, `CONTRIBUTION` → `DEPOSIT`, `WITHDRAWAL`, `FEE`,
-`TAX`, `REBATE` → `CREDIT`, `SPLIT`/`REVERSE_SPLIT`, and the asset/cash transfer variants →
-`TRANSFER_IN`/`TRANSFER_OUT`. Anything else is imported as `UNKNOWN` and flagged for review.
-Signs are normalized (e.g. negative SnapTrade amounts become positive Wealthfolio amounts).
-Every row always carries the `symbol` field (empty string for cash-only activities) because the
-host's import command requires it (`ActivityImport.symbol: String` in `activities_model.rs`).
+**Holdings mapping (`src/lib/sync.ts` → `mapPosition`).** SnapTrade position quantities, cost
+basis, currency, exchange, instrument type, and description are passed to Wealthfolio's snapshot
+API. Cash is saved separately by currency. Transaction history is intentionally not imported.
 
 ## Setup
 
@@ -124,7 +113,7 @@ Notes:
 ```bash
 pnpm install
 pnpm dev:server        # addon dev server with hot reload
-pnpm test:connection   # CLI connectivity test (reads SNAPTRADE_* from .env)
+pnpm test:connection   # CLI holdings connectivity check (reads SNAPTRADE_* from .env)
 pnpm type-check        # TypeScript checks
 pnpm build             # production build to dist/addon.js
 pnpm bundle            # build + zip (dist/snaptrade-sync-addon-1.0.0.zip)
@@ -149,6 +138,4 @@ VITE_ENABLE_ADDON_DEV_MODE=true pnpm tauri dev
   skipped. Paper (simulated/sandbox) accounts are skipped unless you tick **Include paper
   (simulated/sandbox) accounts** in the addon page — enable this to test against the SnapTrade
   sandbox.
-- Unrecognized SnapTrade activity types are imported as `UNKNOWN` and flagged for review so
-  you can reclassify them in Wealthfolio.
 - SnapTrade's free plan serves daily-cached data; holdings update once a day.

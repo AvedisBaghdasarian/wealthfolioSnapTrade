@@ -1,124 +1,87 @@
 /**
- * Quick connectivity test for the SnapTrade Personal API.
- *
- * Reads SNAPTRADE_CLIENT_ID and SNAPTRADE_CONSUMER_KEY from a gitignored
- * `.env` file in the addon root, signs a request exactly like the addon does,
- * and hits the live SnapTrade API to list accounts and a sample of activities.
- *
- * Usage:
- *   cp .env.example .env    # then fill in your keys
- *   pnpm test:connection
+ * Live connectivity and holdings check for the SnapTrade Personal API.
+ * Reads credentials from the gitignored `.env` file.
  */
 import { createHmac } from 'node:crypto';
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const API_BASE = 'https://api.snaptrade.com/api/v1';
 
-// --- env loading (process.loadEnvFile with a manual fallback) ---------------
 function loadEnvFile(path) {
   if (!existsSync(path)) return;
-  const lines = readFileSync(path, 'utf8').split(/\r?\n/);
-  for (const rawLine of lines) {
+  for (const rawLine of readFileSync(path, 'utf8').split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
-    const eq = line.indexOf('=');
-    if (eq === -1) continue;
-    const key = line.slice(0, eq).trim();
-    const value = line.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+    const separator = line.indexOf('=');
+    if (separator === -1) continue;
+    const key = line.slice(0, separator).trim();
+    const value = line.slice(separator + 1).trim().replace(/^['"]|['"]$/g, '');
     if (!(key in process.env)) process.env[key] = value;
   }
 }
 
 try {
-  await import('node:process');
-  if (typeof process.loadEnvFile === 'function') {
-    process.loadEnvFile(join(ROOT, '.env'));
-  } else {
-    loadEnvFile(join(ROOT, '.env'));
-  }
+  process.loadEnvFile?.(join(ROOT, '.env'));
 } catch {
   loadEnvFile(join(ROOT, '.env'));
 }
+loadEnvFile(join(ROOT, '.env'));
 
 const clientId = process.env.SNAPTRADE_CLIENT_ID;
 const consumerKey = process.env.SNAPTRADE_CONSUMER_KEY;
-
 if (!clientId || !consumerKey) {
-  console.error('Missing SnapTrade credentials.');
-  console.error('Copy .env.example to .env and set SNAPTRADE_CLIENT_ID and SNAPTRADE_CONSUMER_KEY.');
+  console.error('Missing SnapTrade credentials. Copy .env.example to .env and fill it in.');
   process.exit(1);
 }
 
-// --- request signing (identical to src/lib/signer.ts) ------------------------
 function stringifyOrdered(value) {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(stringifyOrdered).join(',')}]`;
-  const keys = Object.keys(value).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${stringifyOrdered(value[k])}`).join(',')}}`;
+  return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stringifyOrdered(value[key])}`).join(',')}}`;
 }
 
-function buildQuery(extra = {}) {
-  const params = new URLSearchParams();
-  params.set('clientId', clientId);
-  params.set('timestamp', Math.floor(Date.now() / 1000).toString());
-  for (const [key, value] of Object.entries(extra)) {
-    if (value !== undefined) params.set(key, value);
-  }
-  return params.toString();
-}
-
-async function request(path, extra = {}) {
-  const query = buildQuery(extra);
+async function request(path) {
+  const query = new URLSearchParams({
+    clientId,
+    timestamp: Math.floor(Date.now() / 1000).toString(),
+  }).toString();
   const payload = { content: null, path: `/api/v1${path}`, query };
-  const signature = createHmac('sha256', consumerKey).update(stringifyOrdered(payload)).digest('base64');
-
+  const signature = createHmac('sha256', consumerKey)
+    .update(stringifyOrdered(payload))
+    .digest('base64');
   const response = await fetch(`${API_BASE}${path}?${query}`, {
-    headers: {
-      Accept: 'application/json',
-      Signature: signature,
-    },
+    headers: { Accept: 'application/json', Signature: signature },
   });
   const body = await response.text();
-  if (!response.ok) {
-    throw new Error(`SnapTrade API error ${response.status}: ${body.slice(0, 500)}`);
-  }
+  if (!response.ok) throw new Error(`SnapTrade API error ${response.status}: ${body.slice(0, 500)}`);
   return body ? JSON.parse(body) : null;
 }
 
-// --- test -------------------------------------------------------------------
-console.log(`Testing SnapTrade connection (clientId ${clientId})...\n`);
-
+console.log(`Testing SnapTrade holdings connection (clientId ${clientId})...\n`);
 const accounts = await request('/accounts');
 console.log(`Connected. ${accounts.length} account(s) found:\n`);
 
 for (const account of accounts) {
-  const total = account.balance?.total;
-  const value = total ? `${total.amount} ${total.currency}` : 'n/a';
-  console.log(
-    `  - ${account.name ?? account.number ?? account.id}` +
-      `  [${account.account_category ?? account.raw_type ?? '?'}]` +
-      `  balance: ${value}`,
+  const [balances, positions] = await Promise.all([
+    request(`/accounts/${account.id}/balances`),
+    request(`/accounts/${account.id}/positions/all`),
+  ]);
+  const cash = (balances ?? []).reduce((sum, balance) => sum + Number(balance.cash ?? 0), 0);
+  const holdings = positions?.results ?? [];
+  const value = holdings.reduce(
+    (sum, position) => sum + Number(position.market_value ?? Number(position.units ?? 0) * Number(position.price ?? 0)),
+    0,
   );
-}
-
-const seenTypes = new Set();
-for (const account of accounts) {
-  const { data } = await request(`/accounts/${account.id}/activities`, { limit: '10' });
-  const sample = data ?? [];
-  console.log(
-    `\n  ${account.name ?? account.id}: ${sample.length} recent activit${sample.length === 1 ? 'y' : 'ies'}`,
-  );
-  for (const activity of sample.slice(0, 5)) {
-    seenTypes.add(activity.type);
-    const sym = activity.symbol?.symbol ?? '';
-    const amount = activity.amount ?? 0;
-    const units = activity.units ?? '';
-    console.log(`    ${activity.trade_date?.slice(0, 10) ?? '?'}  ${String(activity.type).padEnd(18)} ${sym.padEnd(8)} qty=${units} amount=${amount}`);
+  console.log(`  - ${account.name ?? account.number ?? account.id}`);
+  console.log(`    Cash: ${cash.toFixed(2)} ${balances?.[0]?.currency?.code ?? ''}`);
+  console.log(`    Positions: ${holdings.length}`);
+  console.log(`    Non-cash position value: ${value.toFixed(2)}`);
+  for (const position of holdings) {
+    console.log(`      ${position.instrument?.symbol ?? '?'}  qty=${position.units ?? position.quantity ?? '?'}  price=${position.price ?? '?'}`);
   }
 }
 
-console.log(`\nDistinct activity types seen: ${[...seenTypes].sort().join(', ')}`);
-console.log('\nConnection test passed ✓');
+console.log('\nHoldings connection test passed ✓');

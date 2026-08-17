@@ -4,15 +4,6 @@ export interface SnapTradeCurrency {
   name?: string;
 }
 
-export interface SnapTradeSymbol {
-  id?: string;
-  symbol?: string;
-  raw_symbol?: string;
-  description?: string | null;
-  currency?: SnapTradeCurrency | null;
-  exchange?: { mic_code?: string | null; code?: string } | null;
-}
-
 export interface SnapTradeAccount {
   id: string;
   name?: string | null;
@@ -33,8 +24,8 @@ export interface SnapTradeAccount {
 
 export interface SnapTradeBalance {
   currency?: SnapTradeCurrency | null;
-  cash?: number | null;
-  buying_power?: number | null;
+  cash?: number | string | null;
+  buying_power?: number | string | null;
 }
 
 export interface SnapTradePosition {
@@ -47,26 +38,11 @@ export interface SnapTradePosition {
     currency?: string | null;
     exchange?: string | null;
   };
-  quantity?: number;
-  units?: number;
-  price?: number | null;
-  cost_basis?: number | null;
-  market_value?: number | null;
+  quantity?: number | string;
+  units?: number | string;
+  price?: number | string | null;
+  cost_basis?: number | string | null;
+  market_value?: number | string | null;
   currency?: string | null;
-}
-
-export interface SnapTradeActivity {
-  id: string;
-  type?: string;
-  description?: string | null;
-  symbol?: SnapTradeSymbol | null;
-  option_symbol?: unknown | null;
-  currency_universal_symbol?: unknown | null;
-  trade_date?: string;
-  settlement_date?: string | null;
-  amount?: number | null;
-  units?: number | null;
-  price?: number | null;
-  fee?: number | null;
-  currency?: SnapTradeCurrency | null;
+  cash_equivalent?: boolean;
 }

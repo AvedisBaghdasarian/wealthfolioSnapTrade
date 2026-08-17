@@ -1,7 +1,6 @@
 import type { NetworkRequest, NetworkResponse } from '@wealthfolio/addon-sdk';
 import type {
   SnapTradeAccount,
-  SnapTradeActivity,
   SnapTradeBalance,
   SnapTradePosition,
 } from '../types/snaptrade';
@@ -76,12 +75,10 @@ export class SnapTradeClient {
     return this.request<SnapTradeAccount[]>('/accounts', this.buildQuery());
   }
 
-  /** Cash balances, one entry per currency. */
   listBalances(accountId: string): Promise<SnapTradeBalance[]> {
     return this.request<SnapTradeBalance[]>(`/accounts/${accountId}/balances`, this.buildQuery());
   }
 
-  /** Current positions in the account (excludes cash). */
   listPositions(accountId: string): Promise<{ results: SnapTradePosition[] }> {
     return this.request<{ results: SnapTradePosition[] }>(
       `/accounts/${accountId}/positions/all`,
@@ -89,30 +86,4 @@ export class SnapTradeClient {
     );
   }
 
-  /**
-   * Historical transactions, newest first. Paginated at 1000 per request;
-   * we page through the whole result set.
-   */
-  async listActivities(
-    accountId: string,
-    startDate?: string,
-    endDate?: string,
-  ): Promise<SnapTradeActivity[]> {
-    const activities: SnapTradeActivity[] = [];
-    const pageSize = 1000;
-    for (let offset = 0; ; offset += pageSize) {
-      const { data } = await this.request<{ data: SnapTradeActivity[] }>(
-        `/accounts/${accountId}/activities`,
-        this.buildQuery({
-          startDate,
-          endDate,
-          offset: offset.toString(),
-          limit: pageSize.toString(),
-        }),
-      );
-      activities.push(...data);
-      if (data.length < pageSize) break;
-    }
-    return activities;
-  }
 }
