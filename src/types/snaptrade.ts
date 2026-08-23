@@ -46,3 +46,24 @@ export interface SnapTradePosition {
   currency?: string | null;
   cash_equivalent?: boolean;
 }
+
+export interface SnapTradeSymbol {
+  symbol?: string;
+  raw_symbol?: string;
+  description?: string | null;
+  currency?: SnapTradeCurrency | null;
+  exchange?: { mic_code?: string | null; code?: string } | null;
+}
+
+export interface SnapTradeActivity {
+  id: string;
+  type?: string;
+  description?: string | null;
+  symbol?: SnapTradeSymbol | null;
+  trade_date?: string;
+  amount?: number | string | null;
+  units?: number | string | null;
+  price?: number | string | null;
+  fee?: number | string | null;
+  currency?: SnapTradeCurrency | null;
+}

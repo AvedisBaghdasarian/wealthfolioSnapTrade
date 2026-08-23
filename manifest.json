@@ -23,7 +23,12 @@
     {
       "category": "portfolio",
       "functions": ["getHoldings", "update"],
-      "purpose": "Refresh portfolio valuations after saving holdings"
+      "purpose": "Refresh portfolio valuations after syncing accounts"
+    },
+    {
+      "category": "activities",
+      "functions": ["getAll", "checkImport", "import"],
+      "purpose": "Optionally import SnapTrade transactions"
     },
     {
       "category": "snapshots",

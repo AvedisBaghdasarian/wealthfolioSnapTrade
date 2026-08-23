@@ -6,9 +6,11 @@ import {
   getAutoSyncSettings,
   getIncludePaper,
   getLastSyncTime,
+  getTransactionMode,
   runSyncWithGuard,
   setAutoSyncSettings,
   setIncludePaper,
+  setTransactionMode,
   type SyncResult,
 } from '../lib/sync';
 
@@ -25,16 +27,18 @@ export function SnapTradeSyncPage({ ctx }: { ctx: AddonContext }) {
   const [autoSyncInterval, setAutoSyncInterval] = useState(5);
   const [lastSync, setLastSync] = useState<string | null>(null);
   const [includePaper, setIncludePaperState] = useState(false);
+  const [transactionMode, setTransactionModeState] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [storedClientId, storedConsumerKey, settings, lastSyncTime, paper] = await Promise.all([
+      const [storedClientId, storedConsumerKey, settings, lastSyncTime, paper, transactions] = await Promise.all([
         ctx.api.secrets.get(SECRET_CLIENT_ID),
         ctx.api.secrets.get(SECRET_CONSUMER_KEY),
         getAutoSyncSettings(ctx),
         getLastSyncTime(ctx),
         getIncludePaper(ctx),
+        getTransactionMode(ctx),
       ]);
       if (cancelled) return;
       setClientId(storedClientId ?? '');
@@ -43,6 +47,7 @@ export function SnapTradeSyncPage({ ctx }: { ctx: AddonContext }) {
       setAutoSyncInterval(settings.intervalMinutes);
       setLastSync(lastSyncTime);
       setIncludePaperState(paper);
+      setTransactionModeState(transactions);
       setLoaded(true);
     })();
     // Keep the "last sync" read fresh while this page is open.
@@ -213,14 +218,26 @@ export function SnapTradeSyncPage({ ctx }: { ctx: AddonContext }) {
               Last sync: {new Date(lastSync).toLocaleString()}
             </span>
           )}
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="h-4 w-4"
+              checked={transactionMode}
+              onChange={(event) => {
+                setTransactionModeState(event.target.checked);
+                void setTransactionMode(ctx, event.target.checked);
+              }}
+            />
+            Use transaction mode for investment accounts
+          </label>
         </div>
       </section>
 
       <section className="border rounded-lg p-6 space-y-4">
         <h2 className="text-lg font-semibold">3. Sync now</h2>
         <p className="text-sm text-muted-foreground">
-          Creates one Wealthfolio account per SnapTrade account and saves its current positions and
-          cash balances. Accounts are linked across syncs; subsequent syncs update the same snapshot.
+          Investment accounts use current holdings by default. Enable transaction mode above to
+          import activity instead. Bank and credit accounts always use transaction mode.
         </p>
         <label className="flex items-center gap-2 text-sm">
           <input
@@ -252,7 +269,8 @@ export function SnapTradeSyncPage({ ctx }: { ctx: AddonContext }) {
               <tr>
                 <th className="px-4 py-2 font-medium">Account</th>
                 <th className="px-4 py-2 font-medium">Status</th>
-                <th className="px-4 py-2 font-medium">Positions</th>
+                <th className="px-4 py-2 font-medium">Mode</th>
+                <th className="px-4 py-2 font-medium">Fetched</th>
                 <th className="px-4 py-2 font-medium">Saved</th>
               </tr>
             </thead>
@@ -266,6 +284,7 @@ export function SnapTradeSyncPage({ ctx }: { ctx: AddonContext }) {
                     )}
                   </td>
                   <td className="px-4 py-2">linked</td>
+                  <td className="px-4 py-2">{account.mode}</td>
                   <td className="px-4 py-2">{account.fetched}</td>
                   <td className="px-4 py-2">{account.imported}</td>
                 </tr>

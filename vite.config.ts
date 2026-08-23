@@ -38,4 +38,9 @@ export default defineConfig({
       external: hostProvidedDependencies,
     },
   },
+  test: {
+    environment: 'node',
+    include: ['src/**/*.test.ts'],
+    exclude: ['integration/**'],
+  },
 });

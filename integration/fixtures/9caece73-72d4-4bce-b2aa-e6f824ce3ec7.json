@@ -1,0 +1,896 @@
+{
+  "account": {
+    "id": "9caece73-72d4-4bce-b2aa-e6f824ce3ec7",
+    "brokerage_authorization": "dccccdcb-13de-4d03-a7fc-0de2e7d35132",
+    "portfolio_group": "df0435cd-57ae-43d0-8f96-5515c585c920",
+    "name": "Individual",
+    "number": "SANDBOX-001",
+    "institution_account_id": "SANDBOX-001",
+    "institution_name": "sandbox",
+    "meta": {
+      "currency": "USD",
+      "institution_name": "sandbox"
+    },
+    "cash_restrictions": [],
+    "created_date": "2026-08-19T02:19:51.680467Z",
+    "funding_date": null,
+    "opening_date": null,
+    "sync_status": {
+      "holdings": {
+        "last_successful_sync": "2026-08-22T23:27:20.878290+00:00",
+        "initial_sync_completed": true
+      },
+      "transactions": {
+        "last_successful_sync": "2026-08-21",
+        "first_transaction_date": "2026-07-21",
+        "initial_sync_completed": true
+      }
+    },
+    "balance": {
+      "total": {
+        "amount": 25000,
+        "currency": "USD"
+      }
+    },
+    "raw_data": null,
+    "raw_type": "Individual",
+    "status": "open",
+    "is_paper": true,
+    "account_category": "INVESTMENT"
+  },
+  "positions": [
+    {
+      "instrument": {
+        "kind": "stock",
+        "id": "c15a817e-7171-4940-9ae7-f7b4a95408ee",
+        "symbol": "AAPL",
+        "raw_symbol": "AAPL",
+        "description": "Apple Inc.",
+        "currency": "USD",
+        "exchange": "XNAS",
+        "figi_instrument": {
+          "figi_code": "BBG000B9Y5X2",
+          "figi_share_class": "BBG001S5N8V8"
+        }
+      },
+      "units": "5",
+      "price": "180.5",
+      "cost_basis": "175",
+      "currency": "USD"
+    },
+    {
+      "instrument": {
+        "kind": "stock",
+        "id": "5563d000-af45-47ba-a2ec-7be565340077",
+        "symbol": "MSFT",
+        "raw_symbol": "MSFT",
+        "description": "Microsoft Corp.",
+        "currency": "USD",
+        "exchange": "XNAS",
+        "figi_instrument": {
+          "figi_code": "BBG000BPHFS9",
+          "figi_share_class": "BBG001S5TD05"
+        }
+      },
+      "units": "10",
+      "price": "410",
+      "cost_basis": "395",
+      "currency": "USD"
+    },
+    {
+      "instrument": {
+        "kind": "stock",
+        "id": "a7ceb2ae-2b3f-4246-b153-8c15292330e5",
+        "symbol": "TSLA",
+        "raw_symbol": "TSLA",
+        "description": "Tesla, Inc.",
+        "currency": "USD",
+        "exchange": "XNAS",
+        "figi_instrument": {
+          "figi_code": "BBG000N9P426",
+          "figi_share_class": "BBG001SQKGD7"
+        }
+      },
+      "units": "8",
+      "price": "240",
+      "cost_basis": "250",
+      "currency": "USD"
+    },
+    {
+      "instrument": {
+        "kind": "etf",
+        "id": "ee576918-ffd1-4908-9cc5-ca2469759e83",
+        "symbol": "SPY",
+        "raw_symbol": "SPY",
+        "description": "SPDR S&P 500 ETF Trust",
+        "currency": "USD",
+        "exchange": "ARCX",
+        "figi_instrument": {
+          "figi_code": "BBG000BDTF76",
+          "figi_share_class": "BBG001S72SM3"
+        }
+      },
+      "units": "15",
+      "price": "558.25",
+      "cost_basis": "540",
+      "currency": "USD"
+    },
+    {
+      "instrument": {
+        "kind": "crypto",
+        "id": "9ecfad90-10d5-431c-9878-49960a323673",
+        "symbol": "BTC",
+        "raw_symbol": "BTC",
+        "description": "Bitcoin",
+        "currency": "USD",
+        "exchange": "WST-CRYPTO"
+      },
+      "units": "0.25",
+      "price": "59000",
+      "cost_basis": "62000",
+      "currency": "USD"
+    }
+  ],
+  "balances": [
+    {
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "cash": 25000,
+      "buying_power": 50000
+    }
+  ],
+  "activities": [
+    {
+      "id": "308b5189-57b7-47bc-b4a9-902477f970c7",
+      "symbol": {
+        "description": "Apple Inc.",
+        "id": "c15a817e-7171-4940-9ae7-f7b4a95408ee",
+        "symbol": "AAPL",
+        "raw_symbol": "AAPL",
+        "currency": {
+          "code": "USD",
+          "name": "US Dollar",
+          "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+        },
+        "exchange": {
+          "id": "ff4b2ffc-5a0e-4471-9cf5-95c0c30cdedd",
+          "code": "NASDAQ",
+          "mic_code": "XNAS",
+          "name": "NASDAQ",
+          "suffix": null,
+          "timezone": "America/New_York",
+          "start_time": "09:30:00",
+          "close_time": "16:00:00"
+        },
+        "logo_url": "https://api.twelvedata.com/logo/apple.com",
+        "type": {
+          "id": "515c27d1-8471-4dec-a234-af12184c51d4",
+          "code": "cs",
+          "description": "Common Stock",
+          "is_supported": true
+        },
+        "figi_code": "BBG000B9Y5X2",
+        "figi_instrument": {
+          "figi_code": "BBG000B9Y5X2",
+          "figi_share_class": "BBG001S5N8V8"
+        }
+      },
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "BUY",
+      "description": "Buy 10 AAPL @ 180.50",
+      "amount": -1805,
+      "price": 180.5,
+      "units": 10,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-1",
+      "settlement_date": "2026-08-18T02:19:51.937144Z",
+      "trade_date": "2026-08-17T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    },
+    {
+      "id": "92c98d1c-d994-4518-af99-822a09437720",
+      "symbol": null,
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "FEE",
+      "description": "Account fee",
+      "amount": -4.95,
+      "price": 0,
+      "units": 0,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-15",
+      "settlement_date": null,
+      "trade_date": "2026-08-15T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    },
+    {
+      "id": "69debea1-e56f-4641-94b7-69e7e1af9ed2",
+      "symbol": {
+        "description": "Tesla, Inc.",
+        "id": "a7ceb2ae-2b3f-4246-b153-8c15292330e5",
+        "symbol": "TSLA",
+        "raw_symbol": "TSLA",
+        "currency": {
+          "code": "USD",
+          "name": "US Dollar",
+          "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+        },
+        "exchange": {
+          "id": "ff4b2ffc-5a0e-4471-9cf5-95c0c30cdedd",
+          "code": "NASDAQ",
+          "mic_code": "XNAS",
+          "name": "NASDAQ",
+          "suffix": null,
+          "timezone": "America/New_York",
+          "start_time": "09:30:00",
+          "close_time": "16:00:00"
+        },
+        "logo_url": "https://api.twelvedata.com/logo/tesla.com",
+        "type": {
+          "id": "515c27d1-8471-4dec-a234-af12184c51d4",
+          "code": "cs",
+          "description": "Common Stock",
+          "is_supported": true
+        },
+        "figi_code": "BBG000N9P426",
+        "figi_instrument": {
+          "figi_code": "BBG000N9P426",
+          "figi_share_class": "BBG001SQKGD7"
+        }
+      },
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "SELL",
+      "description": "Sell 5 TSLA @ 240.00",
+      "amount": 1200,
+      "price": 240,
+      "units": -5,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-2",
+      "settlement_date": "2026-08-15T02:19:51.937144Z",
+      "trade_date": "2026-08-14T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    },
+    {
+      "id": "5f93d872-b747-4ce6-bd15-642f7e882c34",
+      "symbol": {
+        "description": "Apple Inc.",
+        "id": "c15a817e-7171-4940-9ae7-f7b4a95408ee",
+        "symbol": "AAPL",
+        "raw_symbol": "AAPL",
+        "currency": {
+          "code": "USD",
+          "name": "US Dollar",
+          "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+        },
+        "exchange": {
+          "id": "ff4b2ffc-5a0e-4471-9cf5-95c0c30cdedd",
+          "code": "NASDAQ",
+          "mic_code": "XNAS",
+          "name": "NASDAQ",
+          "suffix": null,
+          "timezone": "America/New_York",
+          "start_time": "09:30:00",
+          "close_time": "16:00:00"
+        },
+        "logo_url": "https://api.twelvedata.com/logo/apple.com",
+        "type": {
+          "id": "515c27d1-8471-4dec-a234-af12184c51d4",
+          "code": "cs",
+          "description": "Common Stock",
+          "is_supported": true
+        },
+        "figi_code": "BBG000B9Y5X2",
+        "figi_instrument": {
+          "figi_code": "BBG000B9Y5X2",
+          "figi_share_class": "BBG001S5N8V8"
+        }
+      },
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "REI",
+      "description": "Reinvest AAPL dividend",
+      "amount": -12.5,
+      "price": 180.5,
+      "units": 0.0692,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-8",
+      "settlement_date": null,
+      "trade_date": "2026-08-10T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    },
+    {
+      "id": "45638bb1-866f-428f-9345-6d44122c0595",
+      "symbol": {
+        "description": "Apple Inc.",
+        "id": "c15a817e-7171-4940-9ae7-f7b4a95408ee",
+        "symbol": "AAPL",
+        "raw_symbol": "AAPL",
+        "currency": {
+          "code": "USD",
+          "name": "US Dollar",
+          "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+        },
+        "exchange": {
+          "id": "ff4b2ffc-5a0e-4471-9cf5-95c0c30cdedd",
+          "code": "NASDAQ",
+          "mic_code": "XNAS",
+          "name": "NASDAQ",
+          "suffix": null,
+          "timezone": "America/New_York",
+          "start_time": "09:30:00",
+          "close_time": "16:00:00"
+        },
+        "logo_url": "https://api.twelvedata.com/logo/apple.com",
+        "type": {
+          "id": "515c27d1-8471-4dec-a234-af12184c51d4",
+          "code": "cs",
+          "description": "Common Stock",
+          "is_supported": true
+        },
+        "figi_code": "BBG000B9Y5X2",
+        "figi_instrument": {
+          "figi_code": "BBG000B9Y5X2",
+          "figi_share_class": "BBG001S5N8V8"
+        }
+      },
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "DIVIDEND",
+      "description": "AAPL dividend",
+      "amount": 12.5,
+      "price": 0,
+      "units": 0,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-3",
+      "settlement_date": null,
+      "trade_date": "2026-08-09T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    },
+    {
+      "id": "41cdfd94-7be4-4ba2-92d9-e04658ccb9f6",
+      "symbol": {
+        "description": "Apple Inc.",
+        "id": "c15a817e-7171-4940-9ae7-f7b4a95408ee",
+        "symbol": "AAPL",
+        "raw_symbol": "AAPL",
+        "currency": {
+          "code": "USD",
+          "name": "US Dollar",
+          "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+        },
+        "exchange": {
+          "id": "ff4b2ffc-5a0e-4471-9cf5-95c0c30cdedd",
+          "code": "NASDAQ",
+          "mic_code": "XNAS",
+          "name": "NASDAQ",
+          "suffix": null,
+          "timezone": "America/New_York",
+          "start_time": "09:30:00",
+          "close_time": "16:00:00"
+        },
+        "logo_url": "https://api.twelvedata.com/logo/apple.com",
+        "type": {
+          "id": "515c27d1-8471-4dec-a234-af12184c51d4",
+          "code": "cs",
+          "description": "Common Stock",
+          "is_supported": true
+        },
+        "figi_code": "BBG000B9Y5X2",
+        "figi_instrument": {
+          "figi_code": "BBG000B9Y5X2",
+          "figi_share_class": "BBG001S5N8V8"
+        }
+      },
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "TAX",
+      "description": "Foreign tax withheld on AAPL dividend",
+      "amount": -1.88,
+      "price": 0,
+      "units": 0,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-16",
+      "settlement_date": null,
+      "trade_date": "2026-08-08T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    },
+    {
+      "id": "1e1c4887-a582-4136-b1a1-93d1ce31c3b1",
+      "symbol": {
+        "description": "Microsoft Corp.",
+        "id": "5563d000-af45-47ba-a2ec-7be565340077",
+        "symbol": "MSFT",
+        "raw_symbol": "MSFT",
+        "currency": {
+          "code": "USD",
+          "name": "US Dollar",
+          "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+        },
+        "exchange": {
+          "id": "ff4b2ffc-5a0e-4471-9cf5-95c0c30cdedd",
+          "code": "NASDAQ",
+          "mic_code": "XNAS",
+          "name": "NASDAQ",
+          "suffix": null,
+          "timezone": "America/New_York",
+          "start_time": "09:30:00",
+          "close_time": "16:00:00"
+        },
+        "logo_url": "https://api.twelvedata.com/logo/microsoft.com",
+        "type": {
+          "id": "515c27d1-8471-4dec-a234-af12184c51d4",
+          "code": "cs",
+          "description": "Common Stock",
+          "is_supported": true
+        },
+        "figi_code": "BBG000BPHFS9",
+        "figi_instrument": {
+          "figi_code": "BBG000BPHFS9",
+          "figi_share_class": "BBG001S5TD05"
+        }
+      },
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "STOCK_DIVIDEND",
+      "description": "MSFT stock dividend",
+      "amount": 0,
+      "price": 0,
+      "units": 0.5,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-9",
+      "settlement_date": null,
+      "trade_date": "2026-08-07T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    },
+    {
+      "id": "26073b89-de81-4487-a7ac-429268d77e2f",
+      "symbol": null,
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "REBATE",
+      "description": "Fee rebate",
+      "amount": 0.5,
+      "price": 0,
+      "units": 0,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-17",
+      "settlement_date": null,
+      "trade_date": "2026-08-06T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    },
+    {
+      "id": "6854e0b5-ce0e-4698-a071-c7771704362a",
+      "symbol": {
+        "description": "Microsoft Corp.",
+        "id": "5563d000-af45-47ba-a2ec-7be565340077",
+        "symbol": "MSFT",
+        "raw_symbol": "MSFT",
+        "currency": {
+          "code": "USD",
+          "name": "US Dollar",
+          "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+        },
+        "exchange": {
+          "id": "ff4b2ffc-5a0e-4471-9cf5-95c0c30cdedd",
+          "code": "NASDAQ",
+          "mic_code": "XNAS",
+          "name": "NASDAQ",
+          "suffix": null,
+          "timezone": "America/New_York",
+          "start_time": "09:30:00",
+          "close_time": "16:00:00"
+        },
+        "logo_url": "https://api.twelvedata.com/logo/microsoft.com",
+        "type": {
+          "id": "515c27d1-8471-4dec-a234-af12184c51d4",
+          "code": "cs",
+          "description": "Common Stock",
+          "is_supported": true
+        },
+        "figi_code": "BBG000BPHFS9",
+        "figi_instrument": {
+          "figi_code": "BBG000BPHFS9",
+          "figi_share_class": "BBG001S5TD05"
+        }
+      },
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "RETURN_OF_CAPITAL",
+      "description": "MSFT return of capital",
+      "amount": 8,
+      "price": 0,
+      "units": 0,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-18",
+      "settlement_date": null,
+      "trade_date": "2026-08-05T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    },
+    {
+      "id": "262c1c0e-dcca-4607-9287-ba214192930f",
+      "symbol": {
+        "description": "Tesla, Inc.",
+        "id": "a7ceb2ae-2b3f-4246-b153-8c15292330e5",
+        "symbol": "TSLA",
+        "raw_symbol": "TSLA",
+        "currency": {
+          "code": "USD",
+          "name": "US Dollar",
+          "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+        },
+        "exchange": {
+          "id": "ff4b2ffc-5a0e-4471-9cf5-95c0c30cdedd",
+          "code": "NASDAQ",
+          "mic_code": "XNAS",
+          "name": "NASDAQ",
+          "suffix": null,
+          "timezone": "America/New_York",
+          "start_time": "09:30:00",
+          "close_time": "16:00:00"
+        },
+        "logo_url": "https://api.twelvedata.com/logo/tesla.com",
+        "type": {
+          "id": "515c27d1-8471-4dec-a234-af12184c51d4",
+          "code": "cs",
+          "description": "Common Stock",
+          "is_supported": true
+        },
+        "figi_code": "BBG000N9P426",
+        "figi_instrument": {
+          "figi_code": "BBG000N9P426",
+          "figi_share_class": "BBG001SQKGD7"
+        }
+      },
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "SPLIT",
+      "description": "TSLA 3:1 forward split",
+      "amount": 0,
+      "price": 0,
+      "units": 16,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-10",
+      "settlement_date": null,
+      "trade_date": "2026-08-04T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    },
+    {
+      "id": "d6334171-7e02-4f0f-87a7-c7355c24b23d",
+      "symbol": {
+        "description": "Microsoft Corp.",
+        "id": "5563d000-af45-47ba-a2ec-7be565340077",
+        "symbol": "MSFT",
+        "raw_symbol": "MSFT",
+        "currency": {
+          "code": "USD",
+          "name": "US Dollar",
+          "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+        },
+        "exchange": {
+          "id": "ff4b2ffc-5a0e-4471-9cf5-95c0c30cdedd",
+          "code": "NASDAQ",
+          "mic_code": "XNAS",
+          "name": "NASDAQ",
+          "suffix": null,
+          "timezone": "America/New_York",
+          "start_time": "09:30:00",
+          "close_time": "16:00:00"
+        },
+        "logo_url": "https://api.twelvedata.com/logo/microsoft.com",
+        "type": {
+          "id": "515c27d1-8471-4dec-a234-af12184c51d4",
+          "code": "cs",
+          "description": "Common Stock",
+          "is_supported": true
+        },
+        "figi_code": "BBG000BPHFS9",
+        "figi_instrument": {
+          "figi_code": "BBG000BPHFS9",
+          "figi_share_class": "BBG001S5TD05"
+        }
+      },
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "SPINOFF",
+      "description": "MSFT spinoff distribution",
+      "amount": 0,
+      "price": 0,
+      "units": 2,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-19",
+      "settlement_date": null,
+      "trade_date": "2026-08-03T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    },
+    {
+      "id": "1dd1e145-5bca-4188-a44d-6c126ff9ee86",
+      "symbol": {
+        "description": "SPDR S&P 500 ETF Trust",
+        "id": "ee576918-ffd1-4908-9cc5-ca2469759e83",
+        "symbol": "SPY",
+        "raw_symbol": "SPY",
+        "currency": {
+          "code": "USD",
+          "name": "US Dollar",
+          "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+        },
+        "exchange": {
+          "id": "9f3ea556-15c5-4321-8983-ad4033ff802b",
+          "code": "ARCA",
+          "mic_code": "ARCX",
+          "name": "NYSE Arca",
+          "suffix": null,
+          "timezone": "America/New_York",
+          "start_time": "09:30:00",
+          "close_time": "16:00:00"
+        },
+        "logo_url": "",
+        "type": {
+          "id": "8057ceb7-e073-4c77-8635-a1c9bc6442cb",
+          "code": "et",
+          "description": "ETF",
+          "is_supported": true
+        },
+        "figi_code": "BBG000BDTF76",
+        "figi_instrument": {
+          "figi_code": "BBG000BDTF76",
+          "figi_share_class": "BBG001S72SM3"
+        }
+      },
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "BUY",
+      "description": "Buy 15 SPY @ 540.00",
+      "amount": -8100,
+      "price": 540,
+      "units": 15,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-27",
+      "settlement_date": "2026-08-03T02:19:51.937144Z",
+      "trade_date": "2026-08-02T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    },
+    {
+      "id": "f86ba7e6-25c4-40f3-8823-6e5c85592cd7",
+      "symbol": null,
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "ADJUSTMENT",
+      "description": "Balance adjustment",
+      "amount": -1.2,
+      "price": 0,
+      "units": 0,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-11",
+      "settlement_date": null,
+      "trade_date": "2026-08-01T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    },
+    {
+      "id": "da22ca4e-fe52-4046-90b5-436f7f37e1ba",
+      "symbol": {
+        "description": "Apple Inc.",
+        "id": "c15a817e-7171-4940-9ae7-f7b4a95408ee",
+        "symbol": "AAPL",
+        "raw_symbol": "AAPL",
+        "currency": {
+          "code": "USD",
+          "name": "US Dollar",
+          "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+        },
+        "exchange": {
+          "id": "ff4b2ffc-5a0e-4471-9cf5-95c0c30cdedd",
+          "code": "NASDAQ",
+          "mic_code": "XNAS",
+          "name": "NASDAQ",
+          "suffix": null,
+          "timezone": "America/New_York",
+          "start_time": "09:30:00",
+          "close_time": "16:00:00"
+        },
+        "logo_url": "https://api.twelvedata.com/logo/apple.com",
+        "type": {
+          "id": "515c27d1-8471-4dec-a234-af12184c51d4",
+          "code": "cs",
+          "description": "Common Stock",
+          "is_supported": true
+        },
+        "figi_code": "BBG000B9Y5X2",
+        "figi_instrument": {
+          "figi_code": "BBG000B9Y5X2",
+          "figi_share_class": "BBG001S5N8V8"
+        }
+      },
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "REVERSE_SPLIT",
+      "description": "AAPL 1-for-2 reverse split",
+      "amount": 0,
+      "price": 0,
+      "units": -2,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-20",
+      "settlement_date": null,
+      "trade_date": "2026-07-31T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    },
+    {
+      "id": "5e2a0861-c373-429e-85a5-169c86401acc",
+      "symbol": null,
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "CONTRIBUTION",
+      "description": "ACH deposit",
+      "amount": 5000,
+      "price": 0,
+      "units": 0,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-4",
+      "settlement_date": null,
+      "trade_date": "2026-07-25T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    },
+    {
+      "id": "2d32f940-571e-4231-bccc-6636cc48f750",
+      "symbol": {
+        "description": "Bitcoin",
+        "id": "9ecfad90-10d5-431c-9878-49960a323673",
+        "symbol": "BTC",
+        "raw_symbol": "BTC",
+        "currency": {
+          "code": "USD",
+          "name": "US Dollar",
+          "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+        },
+        "exchange": {
+          "id": "203f953b-8984-4560-b695-67d75922d7a5",
+          "code": "WST-CRYPTO",
+          "mic_code": null,
+          "name": "WealthSimple Trade Crypto",
+          "suffix": null,
+          "timezone": "America/New_York",
+          "start_time": "00:00:00",
+          "close_time": "23:59:59.999999"
+        },
+        "logo_url": null,
+        "type": {
+          "id": "8c76d59d-1214-4412-9526-052412392387",
+          "code": "crypto",
+          "description": "Cryptocurrency",
+          "is_supported": true
+        },
+        "figi_code": null,
+        "figi_instrument": null
+      },
+      "currency_universal_symbol": null,
+      "option_symbol": null,
+      "currency": {
+        "code": "USD",
+        "name": "US Dollar",
+        "id": "57f81c53-bdda-45a7-a51f-032afd1ae41b"
+      },
+      "type": "BUY",
+      "description": "Buy 0.25 BTC @ 62000.00",
+      "amount": -15500,
+      "price": 62000,
+      "units": 0.25,
+      "fee": 0,
+      "fx_rate": null,
+      "external_reference_id": "sandbox-activity-28",
+      "settlement_date": "2026-07-21T02:19:51.937144Z",
+      "trade_date": "2026-07-21T02:19:51.937144Z",
+      "institution": "sandbox",
+      "option_type": ""
+    }
+  ]
+}

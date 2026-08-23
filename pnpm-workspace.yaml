@@ -1,0 +1,6 @@
+allowBuilds:
+  esbuild: true
+minimumReleaseAgeExclude:
+  - '@wealthfolio/addon-dev-tools@3.7.0'
+onlyBuiltDependencies:
+  - esbuild

@@ -1,7 +1,7 @@
 {
   "name": "snaptrade-sync-addon",
   "version": "1.0.0",
-  "description": "Import your SnapTrade brokerage accounts and transaction history into Wealthfolio using the free SnapTrade Personal plan.",
+  "description": "Import current SnapTrade brokerage holdings into Wealthfolio using the free SnapTrade Personal plan.",
   "type": "module",
   "main": "dist/addon.js",
   "keywords": [
@@ -21,6 +21,7 @@
     "package": "node scripts/package.mjs",
     "bundle": "pnpm clean && pnpm build && pnpm package",
     "test": "vitest run",
+    "test:integration": "vitest run integration --config integration/vitest.config.ts",
     "lint": "tsc --noEmit",
     "type-check": "tsc --noEmit"
   },
@@ -37,14 +38,15 @@
     "@types/react": "^19.2.13",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.0.2",
-    "@wealthfolio/addon-dev-tools": "^3.6.0",
+    "@wealthfolio/addon-dev-tools": "^3.7.0",
     "@wealthfolio/addon-sdk": "^3.6.2",
     "adm-zip": "^0.6.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "tailwindcss": "^4.1.13",
+    "tsx": "^4.23.12",
     "typescript": "^5.9.2",
-    "vitest": "^3.2.4",
-    "vite": "^7.1.5"
+    "vite": "^7.1.5",
+    "vitest": "^3.2.4"
   }
 }
