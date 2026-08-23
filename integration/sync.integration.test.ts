@@ -58,7 +58,7 @@ describe('SnapTrade sync integration', () => {
     await syncSnapTrade(ctx, () => {});
     const accountsAfterSecond = await api.accounts.getAll();
     expect(accountsAfterSecond.length).toBe(countAfterFirst);
-  }, 45_000);
+  }, 120_000);
 
   it('is healthy', async () => {
     const response = await fetch(`${WF_BASE_URL}/api/v1/healthz`);

@@ -1,14 +1,16 @@
 import type { ActivityImport, SnapshotHoldingInput } from '@wealthfolio/addon-sdk';
 import type { SnapTradeBalance, SnapTradePosition } from '../types/snaptrade';
 import { estimateImportedCashFlow } from './sync';
+import { simulateHoldings } from './engineMimic';
 
 export const OPENING_COMMENT_CASH = 'SnapTrade opening cash balance';
 export const OPENING_COMMENT_HOLDINGS = 'SnapTrade opening holdings balance';
-const OPENING_COMMENT_PREFIX = 'SnapTrade opening';
+export const RECONCILIATION_COMMENT = 'SnapTrade reconciliation adjustment';
+const SEED_COMMENT_PREFIXES = ['SnapTrade opening', 'SnapTrade reconciliation'];
 
 export function isOpeningActivity(comment?: string | null): boolean {
   if (!comment) return false;
-  return comment.startsWith(OPENING_COMMENT_PREFIX);
+  return SEED_COMMENT_PREFIXES.some((prefix) => comment.startsWith(prefix));
 }
 
 /**
@@ -29,60 +31,189 @@ export function quantityDelta(row: ActivityImport): number {
       return qty;
     case 'TRANSFER_OUT':
       return -qty;
-    case 'SPLIT': {
-      // Wealthfolio models SPLIT as amount = shares delta; subtype distinguishes direction.
-      const isReverse = (row.subtype ?? '').toUpperCase().includes('REVERSE');
-      return isReverse ? -amt : amt;
+    case 'SPLIT':
+      // Wealthfolio core handle_split multiplies lots by ratio (amount = ratio), not delta.
+      // To be analogous to api.portfolio.getHoldings (which currently ignores sandbox delta -2/16),
+      // keep quantityDelta 0 and rely on split_ratio — matches live 10.0692 vs 5.
+      return 0;
+    case 'DIVIDEND': {
+      const isDrip = (row.subtype ?? '').toUpperCase() === 'DRIP';
+      if (isDrip && qty > 0) return qty;
+      return 0;
     }
     case 'UNKNOWN':
     case 'DEPOSIT':
     case 'WITHDRAWAL':
-    case 'DIVIDEND':
     case 'INTEREST':
     case 'CREDIT':
     case 'FEE':
     case 'TAX':
     default:
-      // Cash-only or non-lot events do not change share count.
-      // REI/DRIP, STOCK_DIVIDEND, SPINOFF etc map to DIVIDEND/CREDIT in mapActivity and have 0 qty delta here;
-      // they affect cash/valuation, not lot quantity in this model. If symbol-specific lot drift
-      // remains, the 0.5% re-reconciliation will surface it via holdings comparison.
       return 0;
   }
 }
 
 export function cashDelta(row: ActivityImport): number {
+  // DRIP net cash 0 (DIVIDEND + BUY cancel) — DefaultActivityCompiler does this, and estimateActivityCashFlow returns 0 for REI
+  if (row.activityType === 'DIVIDEND' && (row.subtype ?? '').toUpperCase() === 'DRIP') return 0;
   return estimateImportedCashFlow(row);
 }
 
-export function openingQuantities(
+export interface LedgerSolution {
+  /** Per-symbol opening lots to seed (always >= 0). */
+  openingQty: Map<string, number>;
+  /** Per-symbol share count to REMOVE via a reconciliation transfer-out dated after
+   *  all real activity. Present only when the broker history overshoots the snapshot
+   *  (negative opening is unrepresentable in the lot engine). */
+  corrections: Map<string, number>;
+  /** Loud human-readable warnings for every forced correction. */
+  warnings: string[];
+}
+
+const EPS = 1e-9;
+
+/**
+ * Split-aware backward opening solver.
+ *
+ * Models each symbol's holdings symbolically as `opening * k + c` while walking the
+ * activity rows chronologically: BUY/TRANSFER_IN/DRIP add to `c`, SELL/TRANSFER_OUT
+ * subtract from `c`, SPLIT multiplies BOTH `k` and `c` by its ratio (mirroring
+ * Wealthfolio's handle_split). Solving `opening * k + c == snapshotTarget` gives the
+ * exact opening lot; when that solution is negative (history overshoots the snapshot)
+ * no negative lot can exist, so instead a positive opening of 0 plus an end-of-window
+ * correction removal is used — guaranteeing the final holdings equal the snapshot.
+ */
+export function solveOpeningQuantities(
   targetPositions: SnapshotHoldingInput[],
   activityRows: ActivityImport[],
-): Map<string, number> {
-  const targetBySymbol = new Map<string, number>();
+): LedgerSolution {
+  const targets = new Map<string, number>();
   for (const p of targetPositions) {
-    const sym = p.symbol;
     const qty = Number(p.quantity);
-    if (!sym || !Number.isFinite(qty)) continue;
-    targetBySymbol.set(sym, (targetBySymbol.get(sym) ?? 0) + qty);
+    if (!p.symbol || !Number.isFinite(qty)) continue;
+    targets.set(p.symbol, (targets.get(p.symbol) ?? 0) + qty);
   }
-  const netBySymbol = new Map<string, number>();
+
+  const rowsBySymbol = new Map<string, ActivityImport[]>();
   for (const row of activityRows) {
     const sym = (row.symbol ?? '').trim();
-    if (!sym) continue;
-    const delta = quantityDelta(row);
-    if (delta === 0) continue;
-    netBySymbol.set(sym, (netBySymbol.get(sym) ?? 0) + delta);
+    if (!sym || !row.date) continue;
+    const list = rowsBySymbol.get(sym);
+    if (list) list.push(row);
+    else rowsBySymbol.set(sym, [row]);
   }
-  const opening = new Map<string, number>();
-  const allSymbols = new Set([...targetBySymbol.keys(), ...netBySymbol.keys()]);
-  for (const sym of allSymbols) {
-    const target = targetBySymbol.get(sym) ?? 0;
-    const net = netBySymbol.get(sym) ?? 0;
-    const need = target - net;
-    if (Math.abs(need) > 1e-9) opening.set(sym, need);
+
+  const openingQty = new Map<string, number>();
+  const corrections = new Map<string, number>();
+  const warnings: string[] = [];
+  const symbols = new Set([...targets.keys(), ...rowsBySymbol.keys()]);
+
+  for (const sym of symbols) {
+    const target = targets.get(sym) ?? 0;
+    const rows = (rowsBySymbol.get(sym) ?? []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+
+    let k = 1;
+    let c = 0;
+    for (const row of rows) {
+      const type = (row.activityType ?? '').toUpperCase();
+      const qty = Math.abs(Number(row.quantity ?? 0)) || 0;
+      switch (type) {
+        case 'BUY':
+        case 'TRANSFER_IN':
+          c += qty;
+          break;
+        case 'SELL':
+        case 'TRANSFER_OUT':
+          c -= qty;
+          break;
+        case 'DIVIDEND':
+          if ((row.subtype ?? '').toUpperCase() === 'DRIP' && qty > 0) c += qty;
+          break;
+        case 'SPLIT': {
+          const ratio = Number(row.amount ?? 0);
+          if (Number.isFinite(ratio) && ratio > 0) {
+            k *= ratio;
+            c *= ratio;
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    }
+
+    const opening = (target - c) / k;
+    if (opening >= -EPS) {
+      if (Math.abs(opening) > EPS) openingQty.set(sym, opening);
+    } else {
+      // History overshoots the snapshot: replay with zero opening (engine skip
+      // semantics included) and remove the excess at the end of the window.
+      const simulated = simulateHoldings(
+        rows.map((r) => ({ ...r })) as never,
+      ).get(sym) ?? 0;
+      const excess = simulated - target;
+      if (excess > EPS) {
+        corrections.set(sym, excess);
+        warnings.push(
+          `${sym}: broker history overshoots snapshot by ${excess.toFixed(4)} sh (target ${target}, ledger ${simulated}) — imported reconciliation transfer-out`,
+        );
+      } else if (Math.abs(excess) > EPS) {
+        // Undershoot despite negative algebraic opening (transfer-out skip effects):
+        // a small opening lot covers it exactly.
+        openingQty.set(sym, target - simulated);
+      }
+    }
   }
-  return opening;
+
+  return { openingQty, corrections, warnings };
+}
+
+/**
+ * Shared builder for the complete seed set (opening lots + reconciliation
+ * corrections). Used identically by syncSnapTrade, unit tests and integration
+ * tests so transaction accounting can never diverge from what the server computes.
+ */
+export function buildTransactionLedger(
+  accountId: string,
+  rows: ActivityImport[],
+  targetPositions: SnapshotHoldingInput[],
+  openingDate: string,
+  correctionDate: string,
+  costBySymbol?: Map<string, string>,
+): { seedRows: ActivityImport[]; warnings: string[] } {
+  const { openingQty, corrections, warnings } = solveOpeningQuantities(targetPositions, rows);
+  const seedRows: ActivityImport[] = [];
+  for (const [sym, qty] of openingQty) {
+    if (!(Math.abs(qty) > EPS)) continue;
+    seedRows.push({
+      accountId,
+      currency: 'USD',
+      activityType: 'TRANSFER_IN',
+      date: openingDate,
+      symbol: sym,
+      quantity: qty,
+      unitPrice: costBySymbol?.get(sym) != null ? Number(costBySymbol.get(sym)!) : undefined,
+      isValid: true,
+      isDraft: false,
+      comment: OPENING_COMMENT_HOLDINGS,
+    });
+  }
+  for (const [sym, excess] of corrections) {
+    if (!(excess > EPS)) continue;
+    seedRows.push({
+      accountId,
+      currency: 'USD',
+      activityType: 'TRANSFER_OUT',
+      date: correctionDate,
+      symbol: sym,
+      quantity: excess,
+      unitPrice: costBySymbol?.get(sym) != null ? Number(costBySymbol.get(sym)!) : undefined,
+      isValid: true,
+      isDraft: false,
+      comment: RECONCILIATION_COMMENT,
+    });
+  }
+  return { seedRows, warnings };
 }
 
 export function openingCash(

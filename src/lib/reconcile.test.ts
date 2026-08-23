@@ -2,15 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   balancesToRecord,
   buildOpeningActivities,
+  buildTransactionLedger,
   cashDelta,
   driftExceeds,
   isOpeningActivity,
   openingCash,
-  openingQuantities,
   quantityDelta,
+  solveOpeningQuantities,
 } from './reconcile';
 import type { ActivityImport } from '@wealthfolio/addon-sdk';
-import { estimateImportedCashFlow } from './sync';
+import { estimateImportedCashFlow, parseSplitRatio } from './sync';
 
 describe('reconcile: quantityDelta', () => {
   it('BUY adds, SELL removes', () => {
@@ -21,13 +22,14 @@ describe('reconcile: quantityDelta', () => {
     expect(quantityDelta({ activityType: 'TRANSFER_IN', quantity: 3 } as ActivityImport)).toBe(3);
     expect(quantityDelta({ activityType: 'TRANSFER_OUT', quantity: 1 } as ActivityImport)).toBe(-1);
   });
-  it('SPLIT amount, REVERSE negative', () => {
-    expect(quantityDelta({ activityType: 'SPLIT', amount: 16 } as ActivityImport)).toBe(16);
-    expect(quantityDelta({ activityType: 'SPLIT', subtype: 'REVERSE_SPLIT', amount: 2 } as ActivityImport)).toBe(-2);
+  it('SPLIT is ratio — quantityDelta 0 (handled via split_ratio)', () => {
+    expect(quantityDelta({ activityType: 'SPLIT', amount: 3 } as ActivityImport)).toBe(0);
+    expect(quantityDelta({ activityType: 'SPLIT', subtype: 'REVERSE_SPLIT', amount: 0.5 } as ActivityImport)).toBe(0);
   });
-  it('DIVIDEND/DEPOSIT are 0', () => {
+  it('DIVIDEND/DEPOSIT are 0, DRIP adds (to be analogous to Wealthfolio DRIP-BUY)', () => {
     expect(quantityDelta({ activityType: 'DIVIDEND', quantity: 1 } as ActivityImport)).toBe(0);
     expect(quantityDelta({ activityType: 'DEPOSIT', amount: 100 } as ActivityImport)).toBe(0);
+    expect(quantityDelta({ activityType: 'DIVIDEND', subtype: 'DRIP', quantity: 0.0692 } as ActivityImport)).toBeCloseTo(0.0692, 6);
   });
 });
 
@@ -36,24 +38,63 @@ describe('reconcile: cashDelta delegates to estimateImportedCashFlow', () => {
     const row = { activityType: 'BUY', quantity: 10, unitPrice: 1, fee: 0 } as unknown as ActivityImport;
     expect(cashDelta(row)).toBe(estimateImportedCashFlow(row));
   });
+  it('DRIP net cash 0', () => {
+    const drip = { activityType: 'DIVIDEND', subtype: 'DRIP', quantity: 0.0692, amount: 12.5 } as unknown as ActivityImport;
+    expect(cashDelta(drip)).toBe(0);
+  });
 });
 
-describe('reconcile: openingQuantities against fixture Individual', () => {
-  // Holdings: AAPL 5, MSFT 10, TSLA 8. Activities net before fix: 8.0692, 0.5, 16 etc => need negative opening.
-  it('computes non-zero opening', () => {
+describe('reconcile: solveOpeningQuantities (split-aware backward solver)', () => {
+  it('solves through a forward split: TSLA target 8, sell 5, split 3 => opening 13/3', () => {
+    const target = [{ symbol: 'TSLA', quantity: '8' } as any];
+    const rows: ActivityImport[] = [
+      { symbol: 'TSLA', activityType: 'SPLIT', amount: 3, date: '2026-08-04' } as any,
+      { symbol: 'TSLA', activityType: 'SELL', quantity: 5, date: '2026-08-14' } as any,
+    ];
+    const { openingQty, corrections } = solveOpeningQuantities(target, rows);
+    expect(openingQty.get('TSLA')).toBeCloseTo(13 / 3, 9);
+    expect(corrections.size).toBe(0);
+  });
+
+  it('overshooting history produces an end-of-window correction', () => {
+    const target = [{ symbol: 'AAPL', quantity: '5' } as any];
+    const rows: ActivityImport[] = [
+      { symbol: 'AAPL', activityType: 'SPLIT', subtype: 'REVERSE_SPLIT', amount: 0.5, date: '2026-07-31' } as any,
+      { symbol: 'AAPL', activityType: 'DIVIDEND', subtype: 'DRIP', quantity: 0.0692, date: '2026-08-10' } as any,
+      { symbol: 'AAPL', activityType: 'BUY', quantity: 10, date: '2026-08-17' } as any,
+    ];
+    const { openingQty, corrections, warnings } = solveOpeningQuantities(target, rows);
+    expect(openingQty.get('AAPL')).toBeUndefined();
+    expect(corrections.get('AAPL')).toBeCloseTo(10.0692 - 5, 6);
+    expect(warnings.length).toBe(1);
+  });
+
+  it('buildTransactionLedger emits TRANSFER_IN openings and TRANSFER_OUT corrections', () => {
     const target = [
-      { symbol: 'AAPL', quantity: '5' } as any,
       { symbol: 'MSFT', quantity: '10' } as any,
+      { symbol: 'NVDA', quantity: '12' } as any,
     ];
     const rows: ActivityImport[] = [
-      { symbol: 'AAPL', activityType: 'BUY', quantity: 10 } as any,
-      { symbol: 'AAPL', activityType: 'DIVIDEND', subtype: 'DRIP', quantity: 0.0692, amount: 12.5 } as any,
-      { symbol: 'AAPL', activityType: 'SPLIT', subtype: 'REVERSE_SPLIT', amount: 2 } as any,
-      // SPLIT not handled as BUY/SELL, so net via quantityDelta: -2
+      { symbol: 'NVDA', activityType: 'TRANSFER_OUT', quantity: 1, date: '2026-07-22' } as any,
+      { symbol: 'NVDA', activityType: 'BUY', quantity: 20, date: '2026-08-12' } as any,
     ];
-    const m = openingQuantities(target, rows);
-    // Net AAPL = 10 + (-2) = 8 ; target 5 => opening -3
-    expect(m.get('AAPL')).toBeCloseTo(-3, 6);
+    const { seedRows, warnings } = buildTransactionLedger('acc', rows, target, '2026-07-19', '2026-08-23');
+    const msft = seedRows.find((r) => r.symbol === 'MSFT')!;
+    expect(msft.activityType).toBe('TRANSFER_IN');
+    expect(msft.quantity).toBe(10);
+    const nvdaCorr = seedRows.find((r) => r.symbol === 'NVDA')!;
+    expect(nvdaCorr.activityType).toBe('TRANSFER_OUT');
+    expect(nvdaCorr.quantity).toBeCloseTo(8, 6);
+    expect(isOpeningActivity(nvdaCorr.comment!)).toBe(true);
+    expect(warnings.length).toBe(1);
+  });
+
+  it('parses split ratios from descriptions', () => {
+    expect(parseSplitRatio('TSLA 3:1 forward split')).toBe(3);
+    expect(parseSplitRatio('AAPL 1-for-2 reverse split')).toBe(0.5);
+    expect(parseSplitRatio('2 FOR 1 SPLIT')).toBe(2);
+    expect(parseSplitRatio('no ratio here')).toBeNull();
+    expect(parseSplitRatio(null)).toBeNull();
   });
 });
 
@@ -95,9 +136,10 @@ describe('reconcile: driftExceeds', () => {
 });
 
 describe('reconcile: isOpeningActivity', () => {
-  it('matches prefix', () => {
+  it('matches prefixes', () => {
     expect(isOpeningActivity('SnapTrade opening cash balance')).toBe(true);
     expect(isOpeningActivity('SnapTrade opening holdings balance')).toBe(true);
+    expect(isOpeningActivity('SnapTrade reconciliation adjustment')).toBe(true);
     expect(isOpeningActivity('Buy 10 AAPL')).toBe(false);
   });
 });

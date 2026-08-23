@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { syncSnapTrade } from '../src/lib/sync';
 import { SnapTradeClient } from '../src/lib/snapTradeClient';
+import { simulateHoldings } from '../src/lib/engineMimic';
 import { createContext, resetServerState, setUpIntegrationTarget, stopContainer } from './harness';
 import type { ServerAPI } from './server-api';
 
@@ -101,6 +102,58 @@ describe('accounting integration', () => {
     }
   }, 45_000);
 
+  it('TRANSACTIONS: server holdings must equal the engine mimic (unit/integration parity)', async () => {
+    await api.storage.set('snaptrade.transactionMode', '1');
+    const ctx = createContext(api);
+
+    const result = await syncSnapTrade(ctx, () => {});
+    expect(result.error).toBeUndefined();
+    const txAccounts = result.accounts.filter((a) => a.mode === 'TRANSACTIONS');
+    expect(txAccounts.length).toBeGreaterThan(0);
+
+    // Sync already triggered a portfolio update; allow server derivation to settle
+    await new Promise((r) => setTimeout(r, 3000));
+
+    for (const a of txAccounts) {
+      const acts = await api.activities.getAll(a.wealthfolioAccountId);
+      const rows = acts.map((act: any) => ({
+        activityType: act.activityType,
+        subtype: act.subtype,
+        symbol: act.assetSymbol,
+        quantity: act.quantity,
+        amount: act.amount,
+        date: act.date,
+      }));
+      const expected = simulateHoldings(rows);
+
+      const holdings = await api.portfolio.getHoldings(a.wealthfolioAccountId);
+      const actual = new Map<string, number>();
+      for (const h of holdings) {
+        if (h.holdingType === 'cash') continue;
+        const sym = (h.instrument as any)?.symbol as string | undefined;
+        if (!sym) continue;
+        actual.set(sym, (actual.get(sym) ?? 0) + Number((h as any).quantity ?? 0));
+      }
+
+      // Every symbol the ledger produces must exist with identical quantity in
+      // the server's holdings — this is the unit/integration accounting parity gate.
+      const symbols = new Set([...expected.keys(), ...actual.keys()].filter((s) => {
+        const e = expected.get(s) ?? 0;
+        const a = actual.get(s) ?? 0;
+        return Math.abs(e) > 1e-9 || Math.abs(a) > 1e-9;
+      }));
+      expect(symbols.size).toBeGreaterThan(0);
+      for (const sym of symbols) {
+        const expectedQty = expected.get(sym) ?? 0;
+        const actualQty = actual.get(sym) ?? 0;
+        expect(
+          Math.abs(expectedQty - actualQty),
+          `${a.wealthfolioAccountId} ${sym}: server ${actualQty} vs mimic ${expectedQty}`,
+        ).toBeLessThan(1e-6);
+      }
+    }
+  }, 60_000);
+
   it('TRANSACTIONS first import: opening lots/cash reconcile holdings to snapshot, then forwards-only', async () => {
     await api.storage.set('snaptrade.transactionMode', '1');
     const ctx = createContext(api);
@@ -128,6 +181,9 @@ describe('accounting integration', () => {
     const txAccounts = result.accounts.filter((a) => a.mode === 'TRANSACTIONS');
     expect(txAccounts.length).toBeGreaterThan(0);
 
+    // Allow the server to derive holdings from the imported ledger
+    await new Promise((r) => setTimeout(r, 3000));
+
     // First import must have seeded opening activities (per-symbol/per-currency)
     for (const a of txAccounts) {
       const acts = await api.activities.getAll(a.wealthfolioAccountId);
@@ -140,7 +196,8 @@ describe('accounting integration', () => {
       }
     }
 
-    // Holdings derived from lot ledger must now match the snapshot positions.
+    // THE invariant: holdings derived from the lot ledger must equal the
+    // snapshot positions exactly (1e-6) for every symbol, both directions.
     for (const snap of snapAccounts) {
       const wf = (await api.accounts.getAll()).find((x) => x.providerAccountId === snap.id);
       if (!wf) continue;
@@ -154,14 +211,21 @@ describe('accounting integration', () => {
         bySymbol.set(sym, (bySymbol.get(sym) ?? 0) + Number((h as any).quantity ?? 0));
       }
       const snapData = snapState.get(snap.id)!;
+      const expectedSymbols = new Set<string>();
       for (const pos of snapData.positions) {
         const sym = pos.instrument?.symbol ?? pos.instrument?.raw_symbol;
         if (!sym) continue;
+        expectedSymbols.add(sym);
         const expected = Number(pos.units ?? pos.quantity ?? 0);
         const actual = bySymbol.get(sym) ?? 0;
-        // Within 0.5% or 1e-6 absolute for tiny positions
-        const denom = Math.max(Math.abs(expected), 1);
-        expect(Math.abs(actual - expected) / denom).toBeLessThanOrEqual(0.005 + 1e-9);
+        expect(
+          Math.abs(actual - expected),
+          `${snap.name} ${sym}: holdings ${actual} vs snapshot ${expected}`,
+        ).toBeLessThan(1e-6);
+      }
+      // No extra non-cash symbols beyond the snapshot either
+      for (const sym of bySymbol.keys()) {
+        expect(expectedSymbols.has(sym), `${snap.name}: unexpected holding ${sym}`).toBe(true);
       }
     }
   }, 60_000);

@@ -13,13 +13,13 @@ import { SnapTradeClient } from './snapTradeClient';
 import {
   balancesToRecord,
   buildOpeningActivities,
+  buildTransactionLedger,
   cashDelta,
   driftExceeds,
   isOpeningActivity,
   OPENING_COMMENT_CASH,
   OPENING_COMMENT_HOLDINGS,
   openingCash,
-  openingQuantities,
   quantityDelta,
 } from './reconcile';
 
@@ -250,6 +250,55 @@ function numberValue(value: number | string | null | undefined): number | undefi
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+/** Parse a split ratio from a broker description, e.g. "TSLA 3:1 forward split" -> 3,
+ *  "AAPL 1-for-2 reverse split" -> 0.5. Returns null when no ratio can be determined. */
+export function parseSplitRatio(description: string | null | undefined): number | null {
+  const desc = (description ?? '').toUpperCase();
+  if (!desc) return null;
+  const colon = desc.match(/(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)/);
+  if (colon) {
+    const a = Number(colon[1]);
+    const b = Number(colon[2]);
+    if (Number.isFinite(a) && Number.isFinite(b) && a > 0 && b > 0) return a / b;
+  }
+  const forMatch = desc.match(/(\d+(?:\.\d+)?)\s*-?\s*FOR\s*-?\s*(\d+(?:\.\d+)?)/);
+  if (forMatch) {
+    const a = Number(forMatch[1]);
+    const b = Number(forMatch[2]);
+    if (Number.isFinite(a) && Number.isFinite(b) && a > 0 && b > 0) return a / b;
+  }
+  return null;
+}
+
+export interface SplitWarning {
+  symbol: string;
+  date: string;
+  description: string;
+}
+
+/** Loud warnings for splits that could not be imported (unparsable ratio). Reset per sync run. */
+export let SPLIT_WARNINGS: SplitWarning[] = [];
+export function resetSplitWarnings(): void {
+  SPLIT_WARNINGS = [];
+}
+
+/** Map SnapTrade symbol type codes to Wealthfolio instrument types.
+ *  Required by the server to create assets that lack a resolved asset_id
+ *  (crates/core/src/activities/activities_service.rs:4937). */
+export function snapTradeTypeToInstrumentType(activity: SnapTradeActivity): string {
+  const code = (activity.symbol?.type?.code ?? '').toLowerCase();
+  switch (code) {
+    case 'crypto':
+      return 'CRYPTO';
+    case 'et':
+    case 'oef':
+    case 'cef':
+      return 'ETF';
+    default:
+      return 'EQUITY';
+  }
+}
+
 export function mapActivity(accountId: string, activity: SnapTradeActivity): ActivityImport {
   const type = (activity.type ?? '').toUpperCase();
   const symbol = activity.symbol?.symbol;
@@ -262,6 +311,7 @@ export function mapActivity(accountId: string, activity: SnapTradeActivity): Act
     symbolName: activity.symbol?.description ?? undefined,
     exchangeMic: activity.symbol?.exchange?.mic_code ?? activity.symbol?.exchange?.code ?? undefined,
     quoteCcy: activity.symbol?.currency?.code ?? undefined,
+    instrumentType: snapTradeTypeToInstrumentType(activity),
     providerSymbol: activity.symbol?.raw_symbol ?? undefined,
     comment: activity.description ?? undefined,
     isValid: true,
@@ -325,9 +375,29 @@ export function mapActivity(accountId: string, activity: SnapTradeActivity): Act
     case 'REBATE':
       return { ...base, activityType: 'CREDIT', subtype: 'REBATE', amount: absAmount };
     case 'SPLIT':
-      return { ...base, activityType: 'SPLIT', amount: units ?? 1 };
-    case 'REVERSE_SPLIT':
-      return { ...base, activityType: 'SPLIT', subtype: 'REVERSE_SPLIT', amount: absUnits ?? 1 };
+    case 'REVERSE_SPLIT': {
+      // Wealthfolio's handle_split multiplies lots by `amount` interpreted as a RATIO
+      // (crates/core/.../corporate_actions.rs). SnapTrade sends `units` as a share delta,
+      // which is NOT importable as a ratio — derive the true ratio from the description.
+      const ratio = parseSplitRatio(activity.description);
+      if (ratio == null || !Number.isFinite(ratio) || ratio <= 0) {
+        // Unparsable: skip the split entirely rather than send a delta that would be
+        // multiplied into holdings. Loudly surfaced via SPLIT_WARNINGS by the caller.
+        SPLIT_WARNINGS.push({
+          symbol: symbol ?? '',
+          date: String(base.date ?? ''),
+          description: activity.description ?? '',
+        });
+        return { ...base, activityType: 'UNKNOWN' };
+      }
+      const isReverse = type === 'REVERSE_SPLIT';
+      return {
+        ...base,
+        activityType: 'SPLIT',
+        subtype: isReverse ? 'REVERSE_SPLIT' : undefined,
+        amount: ratio,
+      };
+    }
     case 'EXTERNAL_ASSET_TRANSFER_IN':
     case 'INTERNAL_ASSET_TRANSFER_IN':
       return { ...base, activityType: 'TRANSFER_IN', quantity: absUnits, unitPrice: price };
@@ -384,6 +454,7 @@ export async function syncSnapTrade(ctx: AddonContext, onProgress: (message: str
   const clientId = await ctx.api.secrets.get(SECRET_CLIENT_ID);
   const consumerKey = await ctx.api.secrets.get(SECRET_CONSUMER_KEY);
   if (!clientId || !consumerKey) throw new Error('SnapTrade credentials are not set. Enter your Personal API key first.');
+  resetSplitWarnings();
   const client = new SnapTradeClient({ clientId, consumerKey, request: (request) => ctx.api.network.request(request) });
   const transactionMode = await getTransactionMode(ctx);
   onProgress('Fetching accounts from SnapTrade…');
@@ -417,7 +488,8 @@ export async function syncSnapTrade(ctx: AddonContext, onProgress: (message: str
       const activities = await client.listActivities(account.id, lastActivity ?? undefined, snapshotDate);
       const rows = activities.filter((activity) => (activity.trade_date ?? '').slice(0, 10)).map((activity) => mapActivity(id, activity));
 
-      // Seed opening lots/cash only on first import: holdings backwards -> opening, then replay forwards.
+      // Seed opening lots/cash only on first import: solve backwards from the
+      // snapshot through the (split-aware) ledger, then replay forwards.
       if (isFirstImport) {
         const [{ results: positions }, balances] = await Promise.all([
           client.listPositions(account.id),
@@ -429,27 +501,49 @@ export async function syncSnapTrade(ctx: AddonContext, onProgress: (message: str
         for (const h of targetHoldings) if (h.averageCost) costBySymbol.set(h.symbol, h.averageCost);
         const targetCash = balancesToRecord(balances);
 
-        // Activity-derived rows (before opening) share the same mapping as sync
-        // Filter to dated rows so the opening date logic matches.
         const datedRows = rows;
-        const openingQty = openingQuantities(targetHoldings, datedRows);
         const openingCashMap = openingCash(targetCash, datedRows);
 
-        if (openingQty.size > 0 || openingCashMap.size > 0) {
-          // Opening date is day-before earliest real activity, or day-before snapshot for empty feeds.
-          const firstActivityDate = activities
-            .map((a) => (a.trade_date ?? '').slice(0, 10))
-            .filter(Boolean)
-            .sort()[0];
-          const openingDate = dateBefore(firstActivityDate ?? snapshotDate);
-          const openingRows = buildOpeningActivities(id, openingDate, openingQty, openingCashMap, costBySymbol);
-          // Persist opening deltas keyed per-symbol/currency for drift repair.
-          for (const [sym, qty] of openingQty) await ctx.api.storage.set(openingLotKey(id, sym), String(qty));
+        // Opening date is day-before earliest real activity; corrections land on the
+        // snapshot date (after all imported history) so the engine applies them.
+        const firstActivityDate = activities
+          .map((a) => (a.trade_date ?? '').slice(0, 10))
+          .filter(Boolean)
+          .sort()[0];
+        const openingDate = dateBefore(firstActivityDate ?? snapshotDate);
+
+        const { seedRows, warnings } = buildTransactionLedger(
+          id,
+          datedRows,
+          targetHoldings,
+          openingDate,
+          snapshotDate,
+          costBySymbol,
+        );
+        const cashRows = buildOpeningActivities(id, openingDate, new Map(), openingCashMap, costBySymbol);
+        const seedAll = [...cashRows, ...seedRows];
+
+        // Loud logging: forced corrections and skipped splits must never be silent.
+        for (const warning of warnings) ctx.api.logger.warn(`SnapTrade reconcile: ${warning}`);
+        for (const splitWarning of SPLIT_WARNINGS) {
+          ctx.api.logger.warn(
+            `SnapTrade reconcile: unparsable split ratio for ${splitWarning.symbol} on ${splitWarning.date} ("${splitWarning.description}") — split not imported`,
+          );
+        }
+
+        const openingQtyForStorage = new Map<string, number>();
+        for (const row of seedRows) {
+          if (row.comment !== OPENING_COMMENT_HOLDINGS || !row.symbol) continue;
+          const qty = Number(row.quantity ?? 0);
+          openingQtyForStorage.set(row.activityType === 'TRANSFER_IN' ? row.symbol : row.symbol, qty * (row.activityType === 'TRANSFER_IN' ? 1 : -1));
+        }
+        if (seedAll.length > 0) {
+          for (const [sym, qty] of openingQtyForStorage) await ctx.api.storage.set(openingLotKey(id, sym), String(qty));
           for (const [ccy, amt] of openingCashMap) await ctx.api.storage.set(openingCashKey(id, ccy), String(amt));
 
-          const checkedOpening = await ctx.api.activities.checkImport(openingRows);
-          const validOpening = checkedOpening.filter((r) => r.isValid);
-          if (validOpening.length > 0) await ctx.api.activities.import(validOpening);
+          const checkedSeeds = await ctx.api.activities.checkImport(seedAll);
+          const validSeeds = checkedSeeds.filter((r) => r.isValid);
+          if (validSeeds.length > 0) await ctx.api.activities.import(validSeeds);
         }
       }
 
@@ -507,58 +601,66 @@ export async function syncSnapTrade(ctx: AddonContext, onProgress: (message: str
         for (const [ccy, str] of Object.entries(targetCash)) targetCashByCcy.set(ccy.toUpperCase(), Number(str));
 
         if (driftExceeds(currentQtyBySymbol, targetQtyBySymbol, currentCashByCcy, targetCashByCcy, 0.005)) {
-          // Reconcile: compute new opening = target - net(rows since inception).
-          // Net rows = all dated activities mapped via quantityDelta/cashDelta.
-          const netQty = new Map<string, number>();
-          const netCash = new Map<string, number>();
-          for (const r of rows) {
-            const dQty = quantityDelta(r);
-            if (dQty !== 0) {
-              const sym = (r.symbol ?? '').trim();
-              if (sym) netQty.set(sym, (netQty.get(sym) ?? 0) + dQty);
-            }
-            const dCash = cashDelta(r);
-            if (dCash !== 0) {
-              const ccy = (r.currency ?? 'USD').toUpperCase();
-              netCash.set(ccy, (netCash.get(ccy) ?? 0) + dCash);
-            }
-          }
-          // Previous opening contributions stored per-key; subtract them to get "rows-only" net
-          // then recompute desired opening. Simpler: recompute fresh opening = target - net(rows).
-          const freshQty = new Map<string, number>();
-          for (const [sym, tgt] of targetQtyBySymbol) {
-            const need = tgt - (netQty.get(sym) ?? 0);
-            if (Math.abs(need) > 1e-9) freshQty.set(sym, need);
-          }
-          const freshCash = new Map<string, number>();
-          for (const [ccy, tgt] of targetCashByCcy) {
-            const need = tgt - (netCash.get(ccy) ?? 0);
-            if (Math.abs(need) > 0.005) freshCash.set(ccy, need);
-          }
-          // Remove previously seeded opening activities and re-seed with corrected amounts.
-          const existing = await ctx.api.activities.getAll(id);
-          const toRemove = existing.filter((a: any) => isOpeningActivity((a as any).comment));
-          for (const act of toRemove) {
+          // Drift detected: rebuild the ENTIRE seed ledger (openings + corrections)
+          // from full server-side activity history so holdings converge on the
+          // snapshot exactly. Never silent — every correction is logged loudly.
+          const allActs = await ctx.api.activities.getAll(id);
+          const toDate = (v: unknown): string => {
+            const s = v instanceof Date ? v.toISOString() : String(v ?? '');
+            return s.slice(0, 10);
+          };
+          const realRows: ActivityImport[] = allActs
+            .filter((a: any) => !isOpeningActivity((a as any).comment))
+            .map((a: any) => ({
+              accountId: id,
+              activityType: a.activityType,
+              subtype: a.subtype ?? undefined,
+              symbol: (a.assetSymbol ?? a.symbol ?? '') || '',
+              quantity: a.quantity != null && a.quantity !== '' ? Number(a.quantity) : undefined,
+              amount: a.amount != null && a.amount !== '' ? Number(a.amount) : undefined,
+              unitPrice: a.unitPrice != null && a.unitPrice !== '' ? Number(a.unitPrice) : undefined,
+              currency: a.currency ?? 'USD',
+              date: toDate(a.date),
+              isValid: true,
+              isDraft: false,
+            }))
+            .filter((r: ActivityImport) => r.date);
+
+          // Remove ALL previously seeded rows (openings + old corrections)
+          for (const act of allActs) {
+            if (!isOpeningActivity((act as any).comment)) continue;
             try { await (ctx.api.activities as any).delete?.((act as any).id); } catch {}
           }
-          if (freshQty.size > 0 || freshCash.size > 0) {
-            const earliest = String(rows[0]?.date ?? snapshotDate);
-            const openingDate = dateBefore(earliest);
-            const costBySymbol = new Map<string, string>();
-            for (const h of targetHoldings) if (h.averageCost) costBySymbol.set(h.symbol, h.averageCost);
-            const freshRows = buildOpeningActivities(id, openingDate, freshQty, freshCash, costBySymbol);
-            if (freshRows.length > 0) {
-              const checked = await ctx.api.activities.checkImport(freshRows);
-              const valid = checked.filter((r) => r.isValid);
-              if (valid.length > 0) await ctx.api.activities.import(valid);
-            }
-            for (const [sym, qty] of freshQty) await ctx.api.storage.set(openingLotKey(id, sym), String(qty));
-            for (const [ccy, amt] of freshCash) await ctx.api.storage.set(openingCashKey(id, ccy), String(amt));
-          } else {
-            for (const sym of targetQtyBySymbol.keys()) await ctx.api.storage.delete(openingLotKey(id, sym)).catch(() => {});
-            for (const ccy of targetCashByCcy.keys()) await ctx.api.storage.delete(openingCashKey(id, ccy)).catch(() => {});
+
+          const costBySymbol = new Map<string, string>();
+          for (const h of targetHoldings) if (h.averageCost) costBySymbol.set(h.symbol, h.averageCost);
+          const earliestReal = realRows.map((r) => String(r.date)).sort()[0] ?? snapshotDate;
+          const openingDate = dateBefore(earliestReal);
+          const { seedRows, warnings } = buildTransactionLedger(
+            id,
+            realRows,
+            targetHoldings,
+            openingDate,
+            snapshotDate,
+            costBySymbol,
+          );
+          for (const warning of warnings) ctx.api.logger.warn(`SnapTrade drift-repair: ${warning}`);
+
+          const openingCashMap = openingCash(balancesToRecord(balances), realRows);
+          const cashRows = buildOpeningActivities(id, openingDate, new Map(), openingCashMap, costBySymbol);
+          const seedAll = [...cashRows, ...seedRows];
+
+          if (seedAll.length > 0) {
+            const checkedSeeds = await ctx.api.activities.checkImport(seedAll);
+            const validSeeds = checkedSeeds.filter((r) => r.isValid);
+            if (validSeeds.length > 0) await ctx.api.activities.import(validSeeds);
           }
-          // After patch, also no longer count import as drifted; continue without re-reading valuation this cycle.
+          for (const row of seedRows) {
+            if (!row.symbol) continue;
+            const sign = row.activityType === 'TRANSFER_IN' ? 1 : -1;
+            await ctx.api.storage.set(openingLotKey(id, row.symbol), String(sign * Number(row.quantity ?? 0)));
+          }
+          for (const [ccy, amt] of openingCashMap) await ctx.api.storage.set(openingCashKey(id, ccy), String(amt));
         }
       }
 

@@ -53,6 +53,7 @@ export interface SnapTradeSymbol {
   description?: string | null;
   currency?: SnapTradeCurrency | null;
   exchange?: { mic_code?: string | null; code?: string } | null;
+  type?: { code?: string | null; description?: string | null } | null;
 }
 
 export interface SnapTradeActivity {
