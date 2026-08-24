@@ -18,6 +18,8 @@
     "dev:server": "wealthfolio dev",
     "clean": "rm -rf dist",
     "test:connection": "node scripts/test-connection.mjs",
+    "record": "node scripts/record-fixture.mjs",
+
     "package": "node scripts/package.mjs",
     "bundle": "pnpm clean && pnpm build && pnpm package",
     "test": "vitest run",

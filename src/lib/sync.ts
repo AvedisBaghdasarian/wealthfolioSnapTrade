@@ -284,17 +284,16 @@ export function resetSplitWarnings(): void {
 
 /** Map SnapTrade symbol type codes to Wealthfolio instrument types.
  *  Required by the server to create assets that lack a resolved asset_id
- *  (crates/core/src/activities/activities_service.rs:4937). */
+ *  (crates/core/src/activities/activities_service.rs:4937).
+ *  Only InstrumentType's enum values are valid here (assets_model.rs:48):
+ *  EQUITY (stocks AND ETFs/funds), CRYPTO, FX, OPTION, METAL, BOND. */
 export function snapTradeTypeToInstrumentType(activity: SnapTradeActivity): string {
   const code = (activity.symbol?.type?.code ?? '').toLowerCase();
   switch (code) {
     case 'crypto':
       return 'CRYPTO';
-    case 'et':
-    case 'oef':
-    case 'cef':
-      return 'ETF';
     default:
+      // cs/ad/ps common+preferred stock, et/oef/cef ETFs and funds -> EQUITY
       return 'EQUITY';
   }
 }
@@ -523,6 +522,14 @@ export async function syncSnapTrade(ctx: AddonContext, onProgress: (message: str
         const cashRows = buildOpeningActivities(id, openingDate, new Map(), openingCashMap, costBySymbol);
         const seedAll = [...cashRows, ...seedRows];
 
+        // A previous sync may have aborted mid-import (unresolved instruments) leaving
+        // stale seeds behind — remove them so re-seeding cannot duplicate.
+        const staleSeeds = await ctx.api.activities.getAll(id);
+        for (const act of staleSeeds) {
+          if (!isOpeningActivity((act as any).comment)) continue;
+          try { await (ctx.api.activities as any).delete?.((act as any).id); } catch {}
+        }
+
         // Loud logging: forced corrections and skipped splits must never be silent.
         for (const warning of warnings) ctx.api.logger.warn(`SnapTrade reconcile: ${warning}`);
         for (const splitWarning of SPLIT_WARNINGS) {
@@ -549,12 +556,32 @@ export async function syncSnapTrade(ctx: AddonContext, onProgress: (message: str
 
       let imported = 0;
       let skipped = 0;
+      let unresolvedAssets = 0;
       if (rows.length > 0) {
         const checked = await ctx.api.activities.checkImport(rows);
         const validRows = checked.filter((row) => row.isValid);
         const result = await ctx.api.activities.import(validRows);
         imported = result.summary.imported ?? 0;
         skipped = checked.length - validRows.length + (result.summary.skipped ?? 0) + (result.summary.duplicates ?? 0);
+
+        // Verify every symbol-bearing activity actually got a linked asset.
+        // When the server's market-data provider is rate-limited/degraded, import
+        // succeeds but silently stores activities without an asset — the lot engine
+        // then hard-fails and holdings collapse to zero. Detect it loudly and do NOT
+        // advance the incremental cursor so the next sync retries the same window.
+        const stored = await ctx.api.activities.getAll(id);
+        unresolvedAssets = stored.filter(
+          (a: any) => !a.assetId && a.quantity != null && a.quantity !== '' && Number(a.quantity) !== 0 && !isOpeningActivity(a.comment),
+        ).length;
+        if (unresolvedAssets > 0) {
+          ctx.api.logger.error(
+            `SnapTrade: ${unresolvedAssets} imported activity/ies for ${accountName(account)} have no resolved instrument — holdings cannot be calculated. ` +
+            `The market-data provider may be rate-limited or down; retry the sync later. Incremental cursor NOT advanced.`,
+          );
+          results.push({ snapTradeAccountId: account.id, name: accountName(account), wealthfolioAccountId: id, created, fetched: activities.length, imported, skipped, mode });
+          accountIds.add(id);
+          continue;
+        }
       }
 
       // Subsequent syncs: drift check — compare current holdings-derived state vs SnapTrade snapshot.

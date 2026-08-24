@@ -70,6 +70,9 @@ web_modules/
 .env.*
 !.env.example
 
+# Recorded live-account fixtures (contain real quantities/balances)
+integration/fixtures/anon-*.json
+
 # parcel-bundler cache (https://parceljs.org/)
 .cache
 .parcel-cache
