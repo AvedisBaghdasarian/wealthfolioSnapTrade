@@ -4,11 +4,13 @@ import {
   SECRET_CLIENT_ID,
   SECRET_CONSUMER_KEY,
   getAutoSyncSettings,
+  getIncludeBanking,
   getIncludePaper,
   getLastSyncTime,
   getTransactionMode,
   runSyncWithGuard,
   setAutoSyncSettings,
+  setIncludeBanking,
   setIncludePaper,
   setTransactionMode,
   type SyncResult,
@@ -27,17 +29,19 @@ export function SnapTradeSyncPage({ ctx }: { ctx: AddonContext }) {
   const [autoSyncInterval, setAutoSyncInterval] = useState(5);
   const [lastSync, setLastSync] = useState<string | null>(null);
   const [includePaper, setIncludePaperState] = useState(false);
+  const [includeBanking, setIncludeBankingState] = useState(true);
   const [transactionMode, setTransactionModeState] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [storedClientId, storedConsumerKey, settings, lastSyncTime, paper, transactions] = await Promise.all([
+      const [storedClientId, storedConsumerKey, settings, lastSyncTime, paper, banking, transactions] = await Promise.all([
         ctx.api.secrets.get(SECRET_CLIENT_ID),
         ctx.api.secrets.get(SECRET_CONSUMER_KEY),
         getAutoSyncSettings(ctx),
         getLastSyncTime(ctx),
         getIncludePaper(ctx),
+        getIncludeBanking(ctx),
         getTransactionMode(ctx),
       ]);
       if (cancelled) return;
@@ -47,6 +51,7 @@ export function SnapTradeSyncPage({ ctx }: { ctx: AddonContext }) {
       setAutoSyncInterval(settings.intervalMinutes);
       setLastSync(lastSyncTime);
       setIncludePaperState(paper);
+      setIncludeBankingState(banking);
       setTransactionModeState(transactions);
       setLoaded(true);
     })();
@@ -250,6 +255,18 @@ export function SnapTradeSyncPage({ ctx }: { ctx: AddonContext }) {
             }}
           />
           Include paper (simulated/sandbox) accounts
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="h-4 w-4"
+            checked={includeBanking}
+            onChange={(event) => {
+              setIncludeBankingState(event.target.checked);
+              void setIncludeBanking(ctx, event.target.checked);
+            }}
+          />
+          Track bank &amp; credit accounts (checking, savings, credit cards — transaction mode)
         </label>
         <button
           className="px-4 py-2 text-sm font-medium bg-primary text-primary-foreground rounded disabled:opacity-50"

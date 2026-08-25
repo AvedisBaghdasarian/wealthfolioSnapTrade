@@ -30,6 +30,7 @@ export const STORAGE_AUTO_SYNC_ENABLED = 'snaptrade.autoSyncEnabled';
 export const STORAGE_AUTO_SYNC_INTERVAL = 'snaptrade.autoSyncIntervalMin';
 export const STORAGE_LAST_AUTO_SYNC = 'snaptrade.lastAutoSync';
 export const STORAGE_INCLUDE_PAPER = 'snaptrade.includePaper';
+export const STORAGE_INCLUDE_BANKING = 'snaptrade.includeBanking';
 export const STORAGE_TRANSACTION_MODE = 'snaptrade.transactionMode';
 export const STORAGE_OPENING_PREFIX = 'snaptrade.opening.';
 const LAST_ACTIVITY_PREFIX = 'snaptrade.lastActivity.';
@@ -100,6 +101,18 @@ export async function getIncludePaper(ctx: AddonContext): Promise<boolean> {
 
 export async function setIncludePaper(ctx: AddonContext, include: boolean): Promise<void> {
   await ctx.api.storage.set(STORAGE_INCLUDE_PAPER, include ? '1' : '0');
+}
+
+/** Track non-investment accounts (checking/savings = DEPOSIT, credit cards/LOC). */
+export const DEFAULT_INCLUDE_BANKING = true;
+
+export async function getIncludeBanking(ctx: AddonContext): Promise<boolean> {
+  const raw = await ctx.api.storage.get(STORAGE_INCLUDE_BANKING);
+  return raw === null ? DEFAULT_INCLUDE_BANKING : raw === '1';
+}
+
+export async function setIncludeBanking(ctx: AddonContext, include: boolean): Promise<void> {
+  await ctx.api.storage.set(STORAGE_INCLUDE_BANKING, include ? '1' : '0');
 }
 
 function accountName(account: SnapTradeAccount): string {
@@ -239,6 +252,15 @@ export function estimateImportedCashFlow(row: ActivityImport): number {
     case 'FEE':
     case 'TAX':
       return -Math.abs(amount ?? fee);
+    case 'TRANSFER_IN':
+    case 'TRANSFER_OUT': {
+      // Cash transfers carry an amount; asset transfers carry a quantity and no
+      // cash effect. mapActivity sets exactly one of the two.
+      const transferAmount = numberValue(row.amount);
+      if (transferAmount == null) return 0;
+      const sign = row.activityType === 'TRANSFER_IN' ? 1 : -1;
+      return sign * Math.abs(transferAmount);
+    }
     default:
       return 0;
   }
@@ -431,13 +453,27 @@ async function findOrCreateAccount(
       mapping[account.id] = existing.id;
       await ctx.api.storage.set(STORAGE_MAPPING, JSON.stringify(mapping));
     }
+    // Legacy accounts created as CREDIT_CARD never reconcile: Wealthfolio excludes
+    // that type from the holdings pipeline entirely. We can't update account types
+    // via the SDK — tell the user loudly how to fix it.
+    if ((existing as any).accountType === 'CREDIT_CARD') {
+      ctx.api.logger.error(
+        `SnapTrade: account "${accountName(account)}" was created with type CREDIT_CARD, which Wealthfolio excludes from holdings calculations, so its balance can never reconcile. ` +
+        `Delete the account "${accountName(account)}" in Wealthfolio settings and re-run the sync — it will be recreated as a cash account (negative balance = amount owed).`,
+      );
+    }
     return { id: existing.id, created: false };
   }
 
   const created = await ctx.api.accounts.create({
     name: accountName(account),
     currency: account.balance?.total?.currency ?? 'USD',
-    accountType: account.account_category === 'LOC' ? 'CREDIT_CARD' : account.account_category === 'DEPOSIT' ? 'CASH' : 'SECURITIES',
+    // Credit cards (LOC) MUST be CASH, not CREDIT_CARD: Wealthfolio excludes
+    // CREDIT_CARD accounts from the holdings/snapshot pipeline entirely
+    // (accounts/accounts_constants.rs — Holdings purpose supports only
+    // SECURITIES | CASH | CRYPTOCURRENCY), so a CREDIT_CARD account can never
+    // reconcile. Negative cash = balance owed; the account name keeps it clear.
+    accountType: account.account_category === 'DEPOSIT' || account.account_category === 'LOC' ? 'CASH' : 'SECURITIES',
     trackingMode: mode,
     provider: 'snaptrade',
     providerAccountId: account.id,
@@ -454,7 +490,12 @@ export async function syncSnapTrade(ctx: AddonContext, onProgress: (message: str
   const consumerKey = await ctx.api.secrets.get(SECRET_CONSUMER_KEY);
   if (!clientId || !consumerKey) throw new Error('SnapTrade credentials are not set. Enter your Personal API key first.');
   resetSplitWarnings();
-  const client = new SnapTradeClient({ clientId, consumerKey, request: (request) => ctx.api.network.request(request) });
+  const client = new SnapTradeClient({
+    clientId,
+    consumerKey,
+    request: (request) => ctx.api.network.request(request),
+    logger: ctx.api.logger,
+  });
   const transactionMode = await getTransactionMode(ctx);
   onProgress('Fetching accounts from SnapTrade…');
   const snapAccounts = await client.listAccounts();
@@ -462,15 +503,46 @@ export async function syncSnapTrade(ctx: AddonContext, onProgress: (message: str
   const rawMapping = await ctx.api.storage.get(STORAGE_MAPPING);
   const mapping: Record<string, string> = rawMapping ? JSON.parse(rawMapping) : {};
   const includePaper = await getIncludePaper(ctx);
+  const includeBanking = await getIncludeBanking(ctx);
   const snapshotDate = localCalendarDate();
   const results: AccountSyncResult[] = [];
   const accountIds = new Set<string>();
 
   for (const account of snapAccounts) {
-    if (account.is_paper && !includePaper) continue;
-    if (!account.account_category) continue;
-    const mode = accountSyncMode(account, transactionMode);
-    const { id, created } = await findOrCreateAccount(ctx, account, mode, existingAccounts, mapping);
+    const label = `${account.institution_name ?? 'SnapTrade'} ${account.name ?? account.number ?? account.id}`;
+    if (account.is_paper && !includePaper) {
+      ctx.api.logger.info(`SnapTrade: skipping paper account "${label}" (include-paper is off)`);
+      continue;
+    }
+    // SnapTrade's account_category can be null at some brokerages (Chase, Webull…).
+    // Infer from the raw type/name instead of silently dropping the account.
+    let category = account.account_category;
+    if (!category) {
+      const descriptive = `${account.raw_type ?? ''} ${account.name ?? ''}`.toLowerCase();
+      if (/credit|card/.test(descriptive)) category = 'LOC';
+      else if (/margin|brokerage|invest|ira|roth|401k|403b|trade|individual|joint/.test(descriptive)) {
+        // e.g. Webull "Individual Margin", "Brokerage", "Roth IRA" — investment accounts
+        category = 'INVESTMENT';
+      } else if (includeBanking && /checking|saving|deposit|bank/.test(descriptive)) {
+        category = 'DEPOSIT';
+      }
+    }
+    if (!category) {
+      ctx.api.logger.warn(
+        `SnapTrade: skipping account "${label}" — brokerage reports no account_category ` +
+        `(raw_type: ${account.raw_type ?? 'none'}). If this is a bank/credit account, it cannot be classified.`,
+      );
+      continue;
+    }
+    if ((category === 'DEPOSIT' || category === 'LOC') && !includeBanking) {
+      ctx.api.logger.info(`SnapTrade: skipping bank/credit account "${label}" (include-banking is off)`);
+      continue;
+    }
+    const effectiveAccount: SnapTradeAccount = category === account.account_category
+      ? account
+      : { ...account, account_category: category };
+    const mode = accountSyncMode(effectiveAccount, transactionMode);
+    const { id, created } = await findOrCreateAccount(ctx, effectiveAccount, mode, existingAccounts, mapping);
     if (mode === 'HOLDINGS') {
       onProgress(`Fetching holdings for ${accountName(account)}…`);
       const [{ results: positions }, balances] = await Promise.all([
@@ -603,23 +675,14 @@ export async function syncSnapTrade(ctx: AddonContext, onProgress: (message: str
           if (ht === 'Cash' || ht === 'cash') continue;
           currentQtyBySymbol.set(sym, (currentQtyBySymbol.get(sym) ?? 0) + Number((h as any).quantity ?? 0));
         }
-        // Current cash derived from latest valuation if available, else cash holdings sum
-        let currentCashByCcy = new Map<string, number>();
-        try {
-          const vals = await (ctx.api as any).portfolio?.getLatestValuations?.([id]);
-          if (Array.isArray(vals) && vals[0]) {
-            const v: any = vals[0];
-            const ccy = (v.accountCurrency ?? 'USD').toUpperCase();
-            if (typeof v.cashBalance === 'number') currentCashByCcy.set(ccy, v.cashBalance);
-          }
-        } catch {}
-        if (currentCashByCcy.size === 0) {
-          for (const h of currentHoldings) {
-            const ht = (h as any).holdingType;
-            if (ht !== 'Cash' && ht !== 'cash') continue;
-            const ccy = ((h.instrument as any)?.symbol ?? (h as any).localCurrency ?? 'USD').toUpperCase();
-            currentCashByCcy.set(ccy, (currentCashByCcy.get(ccy) ?? 0) + Number((h as any).quantity ?? 0));
-          }
+        // Current cash from cash holdings (same snapshot data the valuations use;
+        // portfolio.getLatestValuations is not in the addon's permission set).
+        const currentCashByCcy = new Map<string, number>();
+        for (const h of currentHoldings) {
+          const ht = (h as any).holdingType;
+          if (ht !== 'Cash' && ht !== 'cash') continue;
+          const ccy = ((h.instrument as any)?.symbol ?? (h as any).localCurrency ?? 'USD').toUpperCase();
+          currentCashByCcy.set(ccy, (currentCashByCcy.get(ccy) ?? 0) + Number((h as any).quantity ?? 0));
         }
 
         const targetQtyBySymbol = new Map<string, number>();

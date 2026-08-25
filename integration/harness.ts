@@ -126,6 +126,7 @@ export async function resetServerState(api: ServerAPI): Promise<void> {
   const keys = [
     'snaptrade.accountMapping',
     'snaptrade.includePaper',
+    'snaptrade.includeBanking',
     'snaptrade.lastAutoSync',
     'snaptrade.autoSyncEnabled',
     'snaptrade.autoSyncIntervalMin',

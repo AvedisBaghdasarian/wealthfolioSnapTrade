@@ -42,6 +42,14 @@ describe('reconcile: cashDelta delegates to estimateImportedCashFlow', () => {
     const drip = { activityType: 'DIVIDEND', subtype: 'DRIP', quantity: 0.0692, amount: 12.5 } as unknown as ActivityImport;
     expect(cashDelta(drip)).toBe(0);
   });
+  it('cash TRANSFER_IN/OUT count; asset transfers do not', () => {
+    // Bank-account transfers carry an amount (no symbol) -> real cash flow
+    expect(cashDelta({ activityType: 'TRANSFER_IN', amount: 1000 } as ActivityImport)).toBe(1000);
+    expect(cashDelta({ activityType: 'TRANSFER_OUT', amount: 250 } as ActivityImport)).toBe(-250);
+    // Asset transfers carry quantity (no amount) -> no cash effect
+    expect(cashDelta({ activityType: 'TRANSFER_IN', quantity: 3 } as ActivityImport)).toBe(0);
+    expect(cashDelta({ activityType: 'TRANSFER_OUT', quantity: 2 } as ActivityImport)).toBe(0);
+  });
 });
 
 describe('reconcile: solveOpeningQuantities (split-aware backward solver)', () => {
